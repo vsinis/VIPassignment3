@@ -21,9 +21,7 @@ def _(mo):
     mo.md("""
     # Assignment 3: Photometric stereo
 
-    Group members (name, KU username):
-
-    - TODO
+    Christian Ainis (bwp179), Valerio Siniscalco (tdz504), Pavel Dohnal (gbd830), Lennart Moritz Reh (rqj141)
     """)
 
 
