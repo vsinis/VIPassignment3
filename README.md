@@ -63,4 +63,4 @@ To use the environment from an editor, select the interpreter at `.venv/bin/pyth
 
 Add it to `requirements.txt` with a minimum version, such as `pandas>=2.0`, and commit the file; the others run `pip install -r requirements.txt` again.
 
-Installed packages: numpy, scipy, matplotlib, marimo.
+Installed packages: numpy, scipy, matplotlib, marimo, plotly (for the interactive 3D view).
