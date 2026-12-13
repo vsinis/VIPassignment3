@@ -149,6 +149,27 @@ object with a single material.
 \subsection{Shiny Vase with RANSAC}
 
 \section{Shiny Vase2 Dataset}
+We used the same steps as in Section~\ref{sec:beethoven}, but this dataset has 22 images, so $J$ has shape $22 \times 24\,828$. The matrix $S$ is not square, so we used the pseudo-inverse, $M = S^{\dagger}J$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{shiny_vase2_albedo_normals.png}
+    \caption{Shiny vase 2: albedo and components of the unit normals. Top: pseudo-inverse (Woodham). Bottom: RANSAC with threshold 2.0. Each quantity has the same scale in both rows.}
+    \label{fig:shiny_vase2_normals}
+\end{figure}
+
+The vase should have the same albedo everywhere, but with the pseudo-inverse it goes from 106 to 216, with a median of 180 (Figure~\ref{fig:shiny_vase2_normals}, top). There are two problems. First, the highlights are brighter than Lambert's law allows. Least squares uses all 22 images, so the highlights change the result: they give bright spots in the albedo, marks in the normals and small dents in the surface (Figure~\ref{fig:shiny_vase2_depth}). Second, the albedo is too low near the edges, mostly on the right. There, some lights are behind the surface. The model predicts a negative value but the image shows 0, and least squares makes the albedo smaller to fit these zeros.
+
+We expected RANSAC to work better, because highlights and shadows affect only a few of the 22 images at each pixel. The other images agree with each other, so RANSAC can find the wrong ones and ignore them. We used a threshold of 2.0, and on average 21.4 of the 22 images were inliers. The albedo is now almost constant, from 175 to 183, and the marks and the dents disappear. For most pixels the normals are the same as with the pseudo-inverse. They are different at the highlights and near the edges, by up to $17^\circ$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{shiny_vase2_depth.png}
+    \caption{Shiny vase 2: depth maps from the front and from the side, for the pseudo-inverse (Woodham), RANSAC, and RANSAC after 1000 smoothing iterations. The shading is computed from the depth maps.}
+    \label{fig:shiny_vase2_depth}
+\end{figure}
+
+Finally, we smoothed the RANSAC normals with \texttt{smooth\_normal\_field}, using 10, 100 and 1000 iterations. On average the normals changed by $0.13^\circ$, $0.51^\circ$ and $2.64^\circ$, mostly near the edges. The RANSAC normals have almost no noise, so smoothing does not improve them. With 1000 iterations the vase becomes flatter: its depth range goes from 63.6 to 59.3 pixels (Figure~\ref{fig:shiny_vase2_depth}).
 
 
 
