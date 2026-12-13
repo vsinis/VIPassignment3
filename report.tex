@@ -10,6 +10,7 @@
 \usepackage{hyperref}
 \usepackage{float}
 
+
 \graphicspath{{figures/}}
 
 \title{Vision and Image Processing \\ Assignment 3: Photometric Stereo}
@@ -27,19 +28,154 @@
 
 \maketitle
 
-\section{A Bit of Modeling}
+\section{A bit of modeling}\label{sec:modeling}
 
-\section{Beethoven Dataset}
+\noindent$\bullet$~\textbf{For a generic pixel, light source and normal, write Lambert's law in its simplest form.}
+
+\medskip
+\noindent In the Lambertian reflectance model, the observed pixel intensity $I$ is given by
+\[
+I = \rho\,\mathbf{s}\cdot\mathbf{n} = \rho\,\|\mathbf{s}\|\cos\theta,
+\]
+where the albedo, denoted by the variable $0 \le \rho \le 1$, is the fraction of incident light reflected by the surface; the unit surface normal vector is denoted by the variable $\mathbf{n}$; and the light source vector, whose direction points towards the light, is denoted by the variable $\mathbf{s}$. The magnitude of the light source vector, denoted by the variable $\|\mathbf{s}\|$, encodes its intensity. The angle between the light source vector and the unit surface normal determines the observed brightness, which decreases as the surface is inclined away from the light. The observed intensity is independent of the viewing direction.
+
+When extended to the full image, the law becomes $I(p) = \rho(x)\,\mathbf{s}(x)\cdot\mathbf{n}(x)$, where $x$ denotes the surface point projected onto pixel $p$. Albedo and normal vector generally vary across the surface. Assuming a distant light source, the incident rays are parallel and of uniform intensity, so $\mathbf{s}$ is constant over the entire object.
+
+\bigskip
+\noindent$\bullet$~\textbf{How is Lambert's law modified to deal with self-shadows?}
+
+\medskip
+\noindent To account for self-shadows, the Lambertian reflectance model is modified so that the observed pixel intensity $I$ is given by
+\[
+I = \rho\,\max(\mathbf{s}\cdot\mathbf{n},\, 0).
+\]
+Here, the albedo $\rho$, the unit surface normal $\mathbf{n}$ and the light source vector $\mathbf{s}$ are defined as above. A self-shadow, also described as an attached shadow, occurs when a surface point is facing away from the light source, i.e.\ when the angle between the light source vector and the unit surface normal exceeds $90^\circ$, so that $\mathbf{s}\cdot\mathbf{n} \le 0$. In this case, the unmodified model would predict a negative intensity, which is physically impossible. Clamping negative values to zero ensures that self-shadowed points appear black.
+
+However, since every self-shadowed point yields $I = 0$ regardless of its normal, this renders the model non-linear and these measurements carry no information about the surface orientation. Therefore, they must be excluded from Woodham's linear system, $\mathbf{I} = S\mathbf{m}$, which is one of the motivations for employing RANSAC.
+
+\bigskip
+\noindent$\bullet$~\textbf{What about cast shadows? Comment on the difference between self- and cast shadows.}
+
+\medskip
+\noindent A cast shadow occurs when another part of the object or scene blocks the light before it reaches a surface point. Unlike a self-shadow, the point itself may be facing the light (i.e.\ $\mathbf{s}\cdot\mathbf{n} > 0$), and would therefore be lit according to the Lambertian model, yet it still appears dark.
+
+The key difference is that self-shadows are local phenomena, whereas cast shadows are non-local. A self-shadow depends only on the orientation of the surface point itself, so it can be predicted from $\mathbf{n}$ alone. This is why the $\max$ operator suffices. In contrast, a cast shadow depends on the global geometry of the object and the position of the light since it is determined by whether another surface lies between the point and the light source. Since Lambert's law only describes the relationship between the light and the local surface normal, it cannot model cast shadows. This would require an additional visibility term, which in turn depends on the shape that photometric stereo is trying to recover.
+
+\bigskip
+\noindent$\bullet$~\textbf{Comment on the modeling limitations of Lambert's law.}
+
+\medskip
+\noindent The Lambertian model is based on several simplifying assumptions that limit its broader validity. (1) It assumes perfectly diffuse (matte) surfaces, meaning it cannot represent specular reflections, the intensity of which depends on the viewing direction. (2) It is a strictly local model that disregards global illumination effects, such as cast shadows and reflections between surfaces. (3) It assumes that lighting is idealised, i.e.\ that there is a single distant point source without ambient light. (4) It assumes that the camera response is linear without noise or saturation. Measurements that violate these assumptions lead to erroneous estimates of albedo and normals, motivating the need for robust estimation methods such as RANSAC.
+
+\bigskip
+\noindent$\bullet$~\textbf{How can we obtain an estimate of albedo and normals in Woodham's approach to photometric stereo? Write the equation.}
+
+\medskip
+\noindent Woodham uses $k \ge 3$ images taken from a fixed camera under known, non-coplanar distant lights $\mathbf{s}_i$. Assuming Lambertian reflectance, the intensity at each pixel is given by $I_i = \rho\,\mathbf{s}_i\cdot\mathbf{n}$. Setting $\mathbf{m} = \rho\,\mathbf{n}$ gives the linear system $\mathbf{I} = S\mathbf{m}$, with $\mathbf{I}$ the observed intensities and $S$ the $k \times 3$ light matrix. For $k = 3$, solve for $\mathbf{m}$ using $\mathbf{m} = S^{-1}\mathbf{I}$, or use the least-squares solution $\mathbf{m} = S^{\dagger}\mathbf{I} = (S^\top S)^{-1}S^\top\mathbf{I}$ for $k > 3$. The albedo is then given by the formula $\rho = \|\mathbf{m}\|$, and the normal is given by the formula $\mathbf{n} = \mathbf{m}/\|\mathbf{m}\|$.
+
+\bigskip
+\noindent$\bullet$~\textbf{How is RANSAC used in this context, and what changes compared to basic least-squares implementation? Briefly describe.}
+
+\medskip
+\noindent In the basic least-squares solution, $\mathbf{m} = S^{\dagger}\mathbf{I}$, all $k$ measurements of a pixel contribute equal amounts. Therefore, measurements that contradict the Lambertian model, such as specular highlights or shadows, act as outliers and distort the estimate. Excluding the outliers would enable the correct fit; however, knowing which measurements to exclude would be necessary for this. RANSAC resolves this issue by using random sampling. For each pixel, it repeatedly selects three measurements with non-coplanar light vectors, solves for $\mathbf{m} = S_3^{-1}\mathbf{I}_3$ and counts all measurements with $|I_i - \mathbf{s}_i\cdot\mathbf{m}| \le \tau$ as inliers. The candidate with the most inliers is kept and $\mathbf{m}$ is re-estimated by least squares on these inliers only.
+
+Outliers are therefore discarded rather than being averaged into the solution. However, RANSAC must be run separately for each pixel, which is computationally expensive and depends on the threshold $\tau$. It also requires $k > 3$ images since three measurements always fit exactly.
+
+\section{Beethoven Dataset}\label{sec:beethoven}
+
+\noindent
+\begin{minipage}[t]{0.56\textwidth}
+\vspace{0pt}
+We first applied the Woodham's method from Section~\ref{sec:modeling} to the Beethoven dataset, a plaster bust made of a single material and captured in three images under different light directions. All computations are restricted to the 28\,898 pixels inside the mask, since the background contains no surface to reconstruct. The three intensities of each pixel are stacked as one column of $J$, so that Lambert's law for all pixels reads $J = SM$. Because the three lights are non-coplanar, $S$ is invertible and $M = S^{-1}J$ follows directly. The albedo, defined as the norm of each column of $M$, is given by $\rho = \|\mathbf{m}\|$, where $\mathbf{m}$ is a column of $M$ and $\|\mathbf{m}\|$ is its norm. The unit normal, defined as the normalised $\mathbf{m}$, is given by $\mathbf{n} = \mathbf{m}/\|\mathbf{m}\|$. Finally, the function \texttt{unbiased\_integrate} converts the normals into slopes, $z_x = -n_1/n_3$ and $z_y = -n_2/n_3$, and integrates them into a depth map, $z$.
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.40\textwidth}
+\vspace{0pt}
+\centering
+\includegraphics[width=\textwidth]{figures/beethoven_albedo.png}
+\captionof{figure}{Beethoven, estimated with $M = S^{-1}J$. Albedo within the mask.}
+\label{fig:beethoven_albedo}
+\end{minipage}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{figures/beethoven_normals.png}
+  \caption{Beethoven, components of the unit normal field on the common scale $[-1, 1]$.}
+  \label{fig:beethoven_normals}
+\end{figure}
+
+\noindent As expected for a single material, the albedo in Figure~\ref{fig:beethoven_albedo} is nearly constant, and the shading of the input images has disappeared. Its values lie between approximately 100 and 400 rather than between 0 and 1, because light intensity and the 8-bit image scale are absorbed into $\rho$. Bright streaks remain along the hair and steep edges. These pixels lie in grazing light or shadow in at least one image (46 of them are completely black), so Lambert's law no longer holds there and the error ends up in $\mathbf{m}$. Figure~\ref{fig:beethoven_normals} shows that $n_1$ and $n_2$ change sign across the face, thereby encoding its horizontal and vertical tilt. Meanwhile, $n_3$ approaches 1 where the surface faces the camera, dropping towards the silhouette.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figures/beethoven_depth_views.png}
+  \caption{Beethoven, depth map seen from the front, side and back, shaded with Lambert's law using the estimated normals.}
+  \label{fig:beethoven_depth}
+\end{figure}
+
+\noindent The front view in Figure~\ref{fig:beethoven_depth} reveals fine details such as the hair and collar, indicating that the normals are accurate where Lambert's law applies. From the side, the shape is plausible but flatter than a real head. Near the silhouette $n_3$ approaches zero, so the slopes $-n_1/n_3$ and $-n_2/n_3$ become unreliable and the edges are flattened. In addition, integration only recovers depth up to an additive constant, so the absolute distance to the camera is unknown. The back view is open and hollow, showing that photometric stereo yields a 2.5D depth map of the visible surface rather than a closed 3D model.
 
 \section{Mat Vase Dataset}
 
+As for Beethoven (Section~\ref{sec:beethoven}), we restrict the computation
+to the pixels inside the mask. Their intensities are stacked into a
+$3 \times 24\,828$ matrix $J$, and the albedo-modulated normal field is
+obtained as $M = S^{-1}J$. The albedo is mostly uniform, as expected for an
+object with a single material.
+
+
+
+
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{mat_vase_woodham_maps.png}
+    \caption{Mat vase: albedo; n1, n2, n3 components}
+    \label{fig:placeholder}
+\end{figure}
+
+
 \section{Shiny Vase Dataset}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{shiny_vase_ransac2_maps.png}
+    \caption{Shiny vase: albedo; n1, n2, n3 components}
+    \label{fig:placeholder}
+\end{figure}
+
+ - Pixels corresponding to specular reflections have outlying albedo values
+
+\subsection{Shiny Vase with RANSAC}
 
 \section{Shiny Vase2 Dataset}
+
 
 \section{Buddha Dataset}
 
 \section{Face Dataset}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/face_ransac_smoothing.png}
+    \caption{Albedo and estimated normal components for the Face dataset using RANSAC with a threshold of 10.0. The top row shows the original estimates, while the bottom row shows the normal components after smoothing with 10 iterations.}
+    \label{fig:face_normals}
+\end{figure}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 \end{document}
