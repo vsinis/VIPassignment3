@@ -206,6 +206,7 @@ def _(FIG_DIR, plt, sv2_N_r, sv2_N_w, sv2_image, sv2_rho_r, sv2_rho_w):
     _fig.colorbar(_im_n, ax=_axes[:, 3], fraction=0.046)
     _fig.savefig(FIG_DIR / "shiny_vase2_albedo_normals.png", dpi=150, bbox_inches="tight")
     _fig
+    return
 
 
 @app.cell
@@ -221,7 +222,17 @@ def _(np, ps_utils, sv2_N_r, sv2_angle, sv2_mask, sv2_normal_images, sv2_nz):
 
 
 @app.cell
-def _(FIG_DIR, np, plt, ps_utils, sv2_N_r, sv2_N_w, sv2_mask, sv2_normal_images, sv2_smooth):
+def _(
+    FIG_DIR,
+    np,
+    plt,
+    ps_utils,
+    sv2_N_r,
+    sv2_N_w,
+    sv2_mask,
+    sv2_normal_images,
+    sv2_smooth,
+):
     # Integrate each normal field to depth and draw it from the front and from the side
     _fields = {"Woodham": sv2_N_w, "RANSAC": sv2_N_r, "RANSAC, 1000 iters": sv2_smooth[1000]}
     _views = {"front": (0, -90), "side": (0, 0)}
@@ -247,6 +258,7 @@ def _(FIG_DIR, np, plt, ps_utils, sv2_N_r, sv2_N_w, sv2_mask, sv2_normal_images,
     _fig.subplots_adjust(wspace=0)
     _fig.savefig(FIG_DIR / "shiny_vase2_depth.png", dpi=150, bbox_inches="tight")
     _fig
+    return
 
 
 @app.cell
@@ -258,6 +270,7 @@ def _(mo):
 
     **Smoothing.** We smoothed the RANSAC normals with 10, 100 and 1000 iterations. On average the normals changed by 0.13°, 0.51° and 2.64°, mostly near the edges. The RANSAC normals have almost no noise, so smoothing does not improve them. With 1000 iterations the vase becomes flatter: its depth range goes from 63.6 to 59.3 pixels.
     """)
+    return
 
 
 @app.cell
@@ -638,6 +651,14 @@ def _(
     return
 
 
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    Overall, the pseudoinverse method produced the more detailed 3D reconstruction, with clearer facial features and more distinct structures around the ears and headdress. In comparison, RANSAC with 25 smoothing iterations resulted in a more uniform surface by reducing irregularities in the estimated normals, although some finer details became less pronounced. This highlights the trade-off between preserving surface details and obtaining a smoother reconstruction. In this case, the pseudoinverse provided the most visually detailed result, while smoothing improved the regularity of the RANSAC reconstruction.
+    """)
+    return
+
+
 @app.cell
 def _(mo):
     mo.md("""
@@ -819,6 +840,14 @@ def _(
         dpi=300, bbox_inches="tight"
     )
     _fig_face
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    The smoothing experiments showed that reducing noise in the estimated normal components can improve the visual consistency of the reconstructed facial structure. However, excessive smoothing also removes important details, making features such as the eyes, nose and mouth less distinct. We found that 10 iterations provided the best balance, reducing pixel-level irregularities while preserving the main facial features. This shows why it is important choosing an appropriate smoothing strength depending on the level of noise and detail in the estimated normal field.
+    """)
     return
 
 
