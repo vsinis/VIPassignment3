@@ -9,11 +9,12 @@ def _():
     import marimo as mo
     import numpy as np
     import matplotlib.pyplot as plt
+    import random
     from pathlib import Path
 
     import ps_utils
 
-    return Path, mo, np, plt, ps_utils
+    return Path, mo, np, plt, ps_utils, random
 
 
 @app.cell(hide_code=True)
@@ -274,8 +275,85 @@ def _(mo):
 
 
 @app.cell
-def _():
-    # TODO
+def _(FIG_DIR, load, np, plt, ps_utils, random):
+    def vase_woodham(J, S):
+        """Least-squares albedo-scaled normals. J: (k, npix), S: (k, 3) -> M: (3, npix).
+        For k = 3 and invertible S the pseudo-inverse equals the inverse."""
+        return np.linalg.pinv(S) @ J
+
+    def vase_ransac(J, S, threshold):
+        """Robust estimate, one pixel at a time. Falls back to least squares
+        for pixels where RANSAC returns no model."""
+        random.seed(0)  # ps_utils samples with the random module
+        M = vase_woodham(J, S)
+        failed = 0
+        for p in range(J.shape[1]):
+            result = ps_utils.ransac_3dvector((J[:, p], S), threshold, verbose=0)
+            if result is None:
+                failed += 1
+            else:
+                M[:, p] = result[0]
+        print(f"RANSAC fell back to least squares on {failed}/{J.shape[1]} pixels")
+        return M
+
+    def vase_fields(M, mask):
+        """Split M into an albedo image and unit normal images n1, n2, n3."""
+        rho = np.linalg.norm(M, axis=0)
+        N = M / np.maximum(rho, 1e-12)
+        N[:, rho < 1e-12] = np.array([[0.], [0.], [1.]])  # black pixels: face camera
+        albedo = np.full(mask.shape, np.nan)
+        albedo[mask] = rho
+        normals = []
+        for c in range(3):
+            field = np.zeros(mask.shape)
+            field[mask] = N[c]
+            normals.append(field)
+        return albedo, normals
+
+    def vase_figures(tag, albedo, normals, mask):
+        """Save and return two figures: albedo with normal components, and three views of the depth map."""
+        fig_maps, axes = plt.subplots(1, 4, figsize=(14, 3.5))
+        images = [albedo] + [np.where(mask, n, np.nan) for n in normals]
+        for a, img, title in zip(axes, images, ["albedo", "n1", "n2", "n3"]):
+            fig_maps.colorbar(a.imshow(img, cmap="gray"), ax=a, shrink=0.7)
+            a.set_title(title)
+            a.axis("off")
+        fig_maps.savefig(FIG_DIR / f"{tag}_maps.png", dpi=150, bbox_inches="tight")
+
+        z = ps_utils.unbiased_integrate(*normals, mask)
+        y, x = np.mgrid[:mask.shape[0], :mask.shape[1]]
+        fig_depth = plt.figure(figsize=(12, 4))
+        for i, (elev, azim) in enumerate([(90, -90), (45, -45), (30, -120)]):
+            a = fig_depth.add_subplot(1, 3, i + 1, projection="3d")
+            a.plot_surface(x, y, z, cmap="viridis", linewidth=0)
+            a.invert_yaxis()  # image row 0 at the top
+            a.set_box_aspect((np.ptp(x), np.ptp(y), max(np.nanmax(z) - np.nanmin(z), 1)))
+            a.view_init(elev, azim)
+            a.set_title(f"elev {elev}, azim {azim}")
+        fig_depth.savefig(FIG_DIR / f"{tag}_depth.png", dpi=150, bbox_inches="tight")
+        return [fig_maps, fig_depth]
+
+    def vase_run(name, threshold=None, smooth_iters=()):
+        """Woodham, then RANSAC and smoothing when a threshold is given; return all figures."""
+        I_vase, mask_vase, S_vase = load(name)
+        mask_vase = mask_vase.astype(bool)
+        J = I_vase.astype(float)[mask_vase].T  # (k, number of masked pixels)
+        figures = vase_figures(f"{name}_woodham", *vase_fields(vase_woodham(J, S_vase), mask_vase), mask_vase)
+        if threshold is not None:
+            albedo, normals = vase_fields(vase_ransac(J, S_vase, threshold), mask_vase)
+            figures += vase_figures(f"{name}_ransac{threshold:g}", albedo, normals, mask_vase)
+            for iters in smooth_iters:
+                # copies, so each run starts from the unsmoothed field
+                smoothed = ps_utils.smooth_normal_field(*[n.copy() for n in normals], mask_vase, iters=iters)
+                figures += vase_figures(f"{name}_ransac{threshold:g}_smooth{iters}", albedo, smoothed, mask_vase)
+        return figures
+
+    return (vase_run,)
+
+
+@app.cell
+def _(mo, vase_run):
+    mo.vstack(vase_run("mat_vase"))
     return
 
 
@@ -289,8 +367,8 @@ def _(mo):
 
 
 @app.cell
-def _():
-    # TODO
+def _(mo, vase_run):
+    mo.vstack(vase_run("shiny_vase", threshold=2.0, smooth_iters=(50, 200, 1000)))
     return
 
 
@@ -343,11 +421,9 @@ def _(load, np):
 
 
 @app.cell
-def _(np, ps_utils, sv2_J, sv2_N_w, sv2_S, sv2_rho_w, sv2_split):
-    import random as _random
-
+def _(np, ps_utils, random, sv2_J, sv2_N_w, sv2_S, sv2_rho_w, sv2_split):
     # RANSAC replaces the pseudo-inverse and estimates M one pixel at a time
-    _random.seed(0)  # ps_utils samples with the random module, so this makes runs repeatable
+    random.seed(0)  # ps_utils samples with the random module, so this makes runs repeatable
     _M = np.zeros((3, sv2_J.shape[1]))
     _n_inliers = np.zeros(sv2_J.shape[1])
     for _i in range(sv2_J.shape[1]):
