@@ -4,6 +4,7 @@
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{amsmath}
+\usepackage{amssymb}
 \usepackage{graphicx}
 \usepackage{subcaption}
 \usepackage{booktabs}
@@ -150,7 +151,45 @@ object with a single material.
 \section{Shiny Vase2 Dataset}
 
 
+
+\newpage
 \section{Buddha Dataset}
+
+% Figures 
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/buddha_albedo_normals.png}
+    \caption{Albedo and components of the unit normal field for the Buddha dataset. Top: pseudoinverse estimation. Bottom: RANSAC estimation with the normal field smoothed using 25 iterations. All normal components are displayed on a common scale of \([-1,1]\).}
+    \label{fig:buddha_normals}
+\end{figure}
+
+
+
+
+We first applied Woodham's method from Section~\ref{sec:modeling} to the Buddha dataset, consisting of 10 images captured under different lighting directions. The computation was done on to the 49872 pixels inside the mask, giving an intensity matrix $J \in \mathbb{R}^{10 \times 49872}$. Using the pseudoinverse of the light direction matrix, the albedo-modulated normal field was estimated as $M = S^\dagger J$. The albedo was extracted as the norm of each column of (M), and the corresponding unit normals were obtained by normalization.
+
+The resulting albedo and normal components capture the main structure of the Buddha, including the face, ears and headdress (Figure~\ref{fig:buddha_normals}). The first two normal components reflect changes in surface orientation across the horizontal and vertical directions, while the third component is predominantly positive, indicating that most of the surface faces towards the camera. Integrating the normal field using \texttt{unbiased\_integrate} produced a depth map and a recognizable 3D reconstruction (Figure~\ref{fig:buddha_depth}).
+
+
+Afterwards, the pseudoinverse estimation was replaced with RANSAC, using thresholds of 25, 50, 100 and 200. All settings produced estimates for the 49872 pixels, but the average number of inliers increased from approximately 6.0 (at threshold 25) to 9.8 (at threshold 200). We selected 25.0 for the subsequent reconstruction, as the stricter threshold allowed more inconsistent observations to be rejected.
+
+The initial RANSAC estimates captured the overall shape of the Buddha, although some noise was visible in the estimated normal components. A comparison of the components before and after smoothing showed that smoothing reduced these irregularities while preserving the main facial structure (Figure~\ref{fig:buddha_normals}). The initial depth reconstruction contained considerable artifacts, partly due to normal estimates with small third components. Since the integration uses the slopes ($z_x=-n_1/n_3$) and ($z_y=-n_2/n_3$), values of ($n_3$) close to zero can produce large gradients.
+
+We therefore applied \texttt{smooth\_normal\_field} to the estimated normals. Smoothing substantially reduced the problematic variations, increasing the minimum absolute value of ($n_3$) from approximately 0.00028 to 0.506 in the smoothed field. We also experimented with different iteration counts, finding that approximately 10–50 iterations provided a reasonable balance between reducing irregularities and preserving facial details. We selected 25 iterations for the final RANSAC reconstruction.
+
+As shown in Figure~\ref{fig:buddha_depth}, the pseudoinverse produced the more detailed reconstruction, with clearly defined facial features, particularly around the nose, lips and eyes. The ears and headdress are also more distinct, although the surface exhibits more irregularities, giving it a somewhat rougher appearance. In comparison, the smoothed RANSAC reconstruction produces a more uniform surface while retaining the main facial features. However, some details around the ears, hair and headdress become less distinct. This is also noticeable in the side view, where the RANSAC reconstruction appears less clearly defined than the pseudoinverse result. Overall, the pseudoinverse provides the more visually detailed reconstruction, whereas smoothing the RANSAC estimates improves surface regularity at the cost of some finer details.
+
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{buddha_surface_comparison.png}
+    \caption{3D surface reconstructions of the Buddha using the pseudoinverse (top row) and smoothed RANSAC (bottom row, 25 iterations), shown from three viewing angles. The surfaces are shaded using the estimated normal fields.}
+    \label{fig:buddha_depth}
+\end{figure}
+
+
+
+
 
 \section{Face Dataset}
 
@@ -161,7 +200,11 @@ object with a single material.
     \label{fig:face_normals}
 \end{figure}
 
+The face dataset contains 27 images of a real male person. The intensity matrix J was constructed, with one column each of the 8064 pixels inside the mask, resulting in a matrix of shape ($27\times 8064$). Then, we estimated the albedo-modulated normal field using RANSAC with the required threshold of 10.0. RANSAC successfully produced estimates for all pixels, with an average of approximately 19 inliers out of 27 observations per pixel. This suggests that most of the observations were consistent with the estimated surface normals, while some deviations were present.
 
+The resulting albedo image captures the main facial features such as eyes, nose, and mouth, as well as variations in skin texture like stubble, moles, and skin discoloration as shown in Figure \ref{fig:face_normals}. Overall, the albedo image is coherent with some visible pixel-level noise across the face. The three normal components (X, Y, and Z) in the top row of Figure \ref{fig:face_normals} reveal complementary aspects of the estimated surface orientation. For instance, normal X shows differences between the left-to-right intensities reflecting the changes in surface orientation along the horizontal direction. Then, normal Y captures vertical surface orientation changes, particularly around the eyes, nose, and mouth. Lastly, normal Z shows the surface orientation relative to the camera-facing direction. The brighter regions generally indicate normals pointing more towards the viewing direction. Despite capturing the overall facial structure, the normal maps contain noticeable irregularities. This motivated us to investigate whether smoothing could reduce these variations while preserving the important facial details.
+
+The effect of smoothing was investigated using 5, 10, 25, 50 and 100 iterations. The results showed a clear trade-off between noise reduction and preservation of facial details. With 5 iterations, the smoothed normal components remained relatively close to the original estimates, meaning that noise was still present. At 10 iterations, the smoothing provided a good balance, reducing small variations while keeping the overall shapes of the eyes, nose and lips clearly visible. Using 25 iterations also produced reasonable results, but caused some additional loss of detail. At 50 and 100 iterations, the normal components became too smooth, making important facial features blurry. Therefore, 10 iterations were selected as the preferred setting (shown in the bottom row of Figure \ref{fig:face_normals}), as it reduced unnecessary variations without sacrificing too much of the facial structure.
 
 
 
