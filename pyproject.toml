@@ -1,2 +1,14 @@
 [tool.marimo.runtime]
 output_max_bytes = 10_000_000
+
+[project]
+name = "vipassignment3"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "marimo>=0.9",
+    "matplotlib>=3.8",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "mayavi",
+]

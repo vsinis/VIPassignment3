@@ -10,3 +10,4 @@ __marimo__/
 *.synctex.gz
 auto/
 *.zip
+pyproject.toml
