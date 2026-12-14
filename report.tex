@@ -87,7 +87,7 @@ Outliers are therefore discarded rather than being averaged into the solution. H
 \noindent
 \begin{minipage}[t]{0.56\textwidth}
 \vspace{0pt}
-We first applied the Woodham's method from Section~\ref{sec:modeling} to the Beethoven dataset, a plaster bust made of a single material and captured in three images under different light directions. All computations are restricted to the 28\,898 pixels inside the mask, since the background contains no surface to reconstruct. The three intensities of each pixel are stacked as one column of $J$, so that Lambert's law for all pixels reads $J = SM$. Because the three lights are non-coplanar, $S$ is invertible and $M = S^{-1}J$ follows directly. The albedo, defined as the norm of each column of $M$, is given by $\rho = \|\mathbf{m}\|$, where $\mathbf{m}$ is a column of $M$ and $\|\mathbf{m}\|$ is its norm. The unit normal, defined as the normalised $\mathbf{m}$, is given by $\mathbf{n} = \mathbf{m}/\|\mathbf{m}\|$. Finally, the function \texttt{unbiased\_integrate} converts the normals into slopes, $z_x = -n_1/n_3$ and $z_y = -n_2/n_3$, and integrates them into a depth map, $z$.
+We first applied Woodham's method from Section~\ref{sec:modeling} to the Beethoven dataset, a plaster bust made of a single material and captured in three images under different light directions. All computations are restricted to the 28\,898 pixels inside the mask, since the background contains no surface to reconstruct. The three intensities of each pixel are stacked as one column of $J$, so that Lambert's law for all pixels reads $J = SM$. Because the three lights are non-coplanar, $S$ is invertible and $M = S^{-1}J$ follows directly. The albedo, defined as the norm of each column of $M$, is given by $\rho = \|\mathbf{m}\|$, where $\mathbf{m}$ is a column of $M$ and $\|\mathbf{m}\|$ is its norm. The unit normal, defined as the normalised $\mathbf{m}$, is given by $\mathbf{n} = \mathbf{m}/\|\mathbf{m}\|$. Finally, the function \texttt{unbiased\_integrate} converts the normals into slopes, $z_x = -n_1/n_3$ and $z_y = -n_2/n_3$, and integrates them into a depth map, $z$.
 \end{minipage}
 \hfill
 \begin{minipage}[t]{0.40\textwidth}
@@ -105,7 +105,7 @@ We first applied the Woodham's method from Section~\ref{sec:modeling} to the Bee
   \label{fig:beethoven_normals}
 \end{figure}
 
-\noindent As expected for a single material, the albedo in Figure~\ref{fig:beethoven_albedo} is nearly constant, and the shading of the input images has disappeared. Its values lie between approximately 100 and 400 rather than between 0 and 1, because light intensity and the 8-bit image scale are absorbed into $\rho$. Bright streaks remain along the hair and steep edges. These pixels lie in grazing light or shadow in at least one image (46 of them are completely black), so Lambert's law no longer holds there and the error ends up in $\mathbf{m}$. Figure~\ref{fig:beethoven_normals} shows that $n_1$ and $n_2$ change sign across the face, thereby encoding its horizontal and vertical tilt. Meanwhile, $n_3$ approaches 1 where the surface faces the camera, dropping towards the silhouette.
+\noindent As expected for a single material, the albedo in Figure~\ref{fig:beethoven_albedo} is nearly constant, and the shading of the input images has disappeared. Its values lie between approximately 100 and 400 rather than between 0 and 1, because light intensity and the 8-bit image scale are absorbed into $\rho$. Bright streaks remain along the hair and steep edges. These pixels lie in grazing light or shadow in at least one image (46 pixels are completely black in at least one image), so Lambert's law no longer holds there and the error ends up in $\mathbf{m}$. Figure~\ref{fig:beethoven_normals} shows that $n_1$ and $n_2$ change sign across the face, thereby encoding its horizontal and vertical tilt. Meanwhile, $n_3$ approaches 1 where the surface faces the camera, dropping towards the silhouette.
 
 \begin{figure}[H]
   \centering
@@ -122,7 +122,7 @@ to the pixels inside the mask. Their intensities are stacked into a
 $3 \times 24\,828$ matrix $J$, and the albedo-modulated normal field is
 obtained as $M = S^{-1}J$. The albedo in Figure~\ref{fig:mat_maps} is uniform
 over most of the vase, as expected for a single material. It deviates near the
-silhouette, probably because some of these pixels are shadowed under one of
+silhouette, because these pixels are black under at least one of
 the lights. 
 
 
@@ -157,7 +157,7 @@ Lambert's law, and Woodham's method explains the extra brightness through
 $\mathbf{m}$. This appears as isolated spots in both the albedo and the normals
 (Figure~\ref{fig:shiny_woodham}). After integration, the wrong normals produce
 sharp spikes on the neck and body, clearly visible from the side
-(Figure~\ref{fig:shiny_depth})
+(Figure~\ref{fig:shiny_depth}).
 
 
 \begin{figure}[H]
@@ -253,16 +253,16 @@ Finally, we smoothed the RANSAC normals with \texttt{smooth\_normal\_field}, usi
 
 
 
-We first applied Woodham's method from Section~\ref{sec:modeling} to the Buddha dataset, consisting of 10 images captured under different lighting directions. The computation was done on to the 49872 pixels inside the mask, giving an intensity matrix $J \in \mathbb{R}^{10 \times 49872}$. Using the pseudoinverse of the light direction matrix, the albedo-modulated normal field was estimated as $M = S^\dagger J$. The albedo was extracted as the norm of each column of (M), and the corresponding unit normals were obtained by normalization.
+We first applied Woodham's method from Section~\ref{sec:modeling} to the Buddha dataset, consisting of 10 images captured under different lighting directions. The computation was done on the 49872 pixels inside the mask, giving an intensity matrix $J \in \mathbb{R}^{10 \times 49872}$. Using the pseudoinverse of the light direction matrix, the albedo-modulated normal field was estimated as $M = S^\dagger J$. The albedo was extracted as the norm of each column of $M$, and the corresponding unit normals were obtained by normalization.
 
 The resulting albedo and normal components capture the main structure of the Buddha, including the face, ears and headdress (Figure~\ref{fig:buddha_normals}). The first two normal components reflect changes in surface orientation across the horizontal and vertical directions, while the third component is predominantly positive, indicating that most of the surface faces towards the camera. Integrating the normal field using \texttt{unbiased\_integrate} produced a depth map and a recognizable 3D reconstruction (Figure~\ref{fig:buddha_depth}).
 
 
 Afterwards, the pseudoinverse estimation was replaced with RANSAC, using thresholds of 25, 50, 100 and 200. All settings produced estimates for the 49872 pixels, but the average number of inliers increased from approximately 6.0 (at threshold 25) to 9.8 (at threshold 200). We selected 25.0 for the subsequent reconstruction, as the stricter threshold allowed more inconsistent observations to be rejected.
 
-The initial RANSAC estimates captured the overall shape of the Buddha, although some noise was visible in the estimated normal components. A comparison of the components before and after smoothing showed that smoothing reduced these irregularities while preserving the main facial structure (Figure~\ref{fig:buddha_normals}). The initial depth reconstruction contained considerable artifacts, partly due to normal estimates with small third components. Since the integration uses the slopes ($z_x=-n_1/n_3$) and ($z_y=-n_2/n_3$), values of ($n_3$) close to zero can produce large gradients.
+The initial RANSAC estimates captured the overall shape of the Buddha, although some noise was visible in the estimated normal components. The initial depth reconstruction contained considerable artifacts, partly due to normal estimates with small third components. Since the integration uses the slopes ($z_x=-n_1/n_3$) and ($z_y=-n_2/n_3$), values of ($n_3$) close to zero can produce large gradients.
 
-We therefore applied \texttt{smooth\_normal\_field} to the estimated normals. Smoothing substantially reduced the problematic variations, increasing the minimum absolute value of ($n_3$) approximately 0.00018 to 0.317 after 25 iterations. We also experimented with different iteration counts, finding that approximately 10–50 iterations provided a reasonable balance between reducing irregularities and preserving facial details. We selected 25 iterations for the final RANSAC reconstruction.
+We therefore applied \texttt{smooth\_normal\_field} to the estimated normals. Smoothing substantially reduced the problematic variations, increasing the minimum absolute value of $n_3$ from approximately 0.00018 to 0.317 after 25 iterations. We also experimented with different iteration counts, finding that approximately 10–50 iterations provided a reasonable balance between reducing irregularities and preserving facial details. We selected 25 iterations for the final RANSAC reconstruction.
 
 As shown in Figure~\ref{fig:buddha_depth}, the pseudoinverse produced the more detailed reconstruction, with clearly defined facial features, particularly around the nose, lips and eyes. The ears and headdress are also more distinct, although the surface exhibits more irregularities, giving it a somewhat rougher appearance. In comparison, the smoothed RANSAC reconstruction produces a more uniform surface while retaining the main facial features. However, some details around the ears, hair and headdress become less distinct. This is also noticeable in the side view, where the RANSAC reconstruction appears less clearly defined than the pseudoinverse result. Overall, the pseudoinverse provides the more visually detailed reconstruction, whereas smoothing the RANSAC estimates improves surface regularity at the cost of some finer details.
 
