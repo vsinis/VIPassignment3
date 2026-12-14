@@ -663,6 +663,7 @@ def _(load, np, ps_utils):
 
     buddha_normal_lengths = np.linalg.norm(buddha_N, axis=0)
     print("Pseudoinverse M shape:", buddha_M.shape)
+    print(f"Pseudoinverse albedo: median {np.median(buddha_albedo):.0f}, max {buddha_albedo.max():.0f}")
     print("Mean normal length:", np.mean(buddha_normal_lengths))
     print("Minimum normal length:", np.min(buddha_normal_lengths))
     print("Maximum normal length:", np.max(buddha_normal_lengths))
@@ -760,6 +761,7 @@ def _(
         buddha_N_ransac[:, buddha_valid_estimates], axis=0
     )
     print("\nSelected RANSAC threshold:", buddha_chosen_threshold)
+    print(f"RANSAC albedo: median {np.median(buddha_albedo_ransac):.0f}, max {buddha_albedo_ransac.max():.0f}")
     print("Zero/near-zero albedo estimates:", np.sum(~buddha_valid_estimates))
     print("Valid normal estimates:", np.sum(buddha_valid_estimates))
     print("Mean valid normal length:", np.mean(_valid_lengths))
