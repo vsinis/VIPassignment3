@@ -133,6 +133,7 @@ def _(FIG_DIR, load, mo, np, plt):
     for i in range(3):
         J[i, :] = I[:, :, i][nz]
     print("J:", J.shape)
+    print("pixels black in at least one image:", np.any(J == 0, axis=0).sum())
 
     # Woodham's idea is that Lambert's law for all pixels together reads J = S M
     # Every column of M is the albedo times the unit normal of one pixel
@@ -188,7 +189,7 @@ def _(FIG_DIR, load, mo, np, plt):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    The albedo is almost constant across the bust, as expected for a single material, and the shading of the input photos is gone. Its values lie around 100 to 400 rather than between 0 and 1, because the images are stored as 0 to 255 and the strength of the lights is folded into $\rho$. The bright streaks along the hair and at steep edges come from pixels in shadow or under grazing light, where Lambert's law does not hold and the error ends up in $\mathbf{m}$, and therefore also in $\rho$ since $\rho = \|\mathbf{m}\|$. The normal components share one scale because $n_1^2 + n_2^2 + n_3^2 = 1$: $n_1$ and $n_2$ show how the surface turns left/right and up/down, while $n_3$ is close to 1 wherever the surface faces the camera.
+    The albedo is fairly uniform across the bust, as expected for a single material, with 90% of the pixels between 151 and 272, and the shading of the input photos is gone. The values are far above 1, because the images are stored as 0 to 255 and the strength of the lights is folded into $\rho$. The bright streaks along the hair and at steep edges come from pixels in shadow or under grazing light, where Lambert's law does not hold and the error ends up in $\mathbf{m}$, and therefore also in $\rho$ since $\rho = \|\mathbf{m}\|$. The normal components share one scale because $n_1^2 + n_2^2 + n_3^2 = 1$: $n_1$ and $n_2$ show how the surface turns left/right and up/down, while $n_3$ is close to 1 wherever the surface faces the camera.
     """)
 
 
@@ -235,7 +236,7 @@ def _(FIG_DIR, mask, n1, n2, n3, np, plt, ps_utils):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    The depth map is obtained by integrating the normals with `unbiased_integrate` and is shaded with Lambert's law using our own normals. The front view shows the face, hair and collar in fine detail, so the normals are accurate on this clean dataset. From the side the shape is plausible but flatter than a real head, because $n_3$ goes towards zero at the silhouette and the slopes $-n_1/n_3$ and $-n_2/n_3$ become unreliable there. Integration also only recovers depth up to a constant, so the absolute distance to the camera is unknown. The back is just a mirror image of the front, because photometric stereo only recovers the surface the camera sees.
+    The depth map is obtained by integrating the normals with `unbiased_integrate` and is shaded with Lambert's law using our own normals. The front view shows the face, hair and collar in fine detail, so the normals are accurate on this clean dataset. From the side the shape is plausible but flatter than a real head, because $n_3$ goes towards zero at the silhouette and the slopes $-n_1/n_3$ and $-n_2/n_3$ become unreliable there. Integration also only recovers depth up to a constant, so the absolute distance to the camera is unknown. The back view is open and hollow, because photometric stereo only recovers the surface the camera sees.
 
     Below is the same depth map as an interactive plot: drag to rotate, scroll to zoom and double-click to reset.
     """)
@@ -1190,7 +1191,7 @@ def _(
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    The smoothing experiments showed that reducing noise in the estimated normal components can improve the visual consistency of the reconstructed facial structure. However, excessive smoothing also removes important details, making features such as the eyes, nose and mouth less distinct. We found that 10 iterations provided the best balance, reducing pixel-level irregularities while preserving the main facial features. This shows why it is important choosing an appropriate smoothing strength depending on the level of noise and detail in the estimated normal field.
+    The smoothing experiments showed that reducing noise in the estimated normal components can improve the visual consistency of the reconstructed facial structure. However, excessive smoothing also removes important details, making features such as the eyes, nose and mouth less distinct. We found that 10 iterations provided the best balance, reducing pixel-level irregularities while preserving the main facial features. This shows why it is important to choose an appropriate smoothing strength depending on the level of noise and detail in the estimated normal field.
     """)
     return
 
