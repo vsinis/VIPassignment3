@@ -141,7 +141,7 @@ $n_2$ follows the changing profile from neck to base, and $n_3$ is largest
 where the surface faces the camera. To obtain depth, we used \texttt{unbiased\_integrate}, which solves a Poisson
 equation so that the slopes of the surface match those given by the normals
 as well as possible. Only pixels inside the mask are included, so the
-background does not influence the shape.The depth map (Figure~\ref{fig:mat_depth}) recovers the shape of the vase, with a slightly ragged outline where $n_3$ is small and the slopes become unreliable.
+background does not influence the shape. The depth map (Figure~\ref{fig:mat_depth}) recovers the shape of the vase, with a slightly ragged outline where $n_3$ is small and the slopes become unreliable.
 
 \begin{figure}[H]
     \centering
@@ -267,7 +267,7 @@ We therefore applied \texttt{smooth\_normal\_field} to the estimated normals. Sm
 As shown in Figure~\ref{fig:buddha_depth}, the pseudoinverse produced the more detailed reconstruction, with clearly defined facial features, particularly around the nose, lips and eyes. The ears and headdress are also more distinct, although the surface exhibits more irregularities, giving it a somewhat rougher appearance. In comparison, the smoothed RANSAC reconstruction produces a more uniform surface while retaining the main facial features. However, some details around the ears, hair and headdress become less distinct. This is also noticeable in the side view, where the RANSAC reconstruction appears less clearly defined than the pseudoinverse result. Overall, the pseudoinverse provides the more visually detailed reconstruction, whereas smoothing the RANSAC estimates improves surface regularity at the cost of some finer details.
 
 
-\begin{figure}[htbp]
+\begin{figure}[H]
     \centering
     \includegraphics[width=\textwidth]{buddha_surface_comparison.png}
     \caption{3D surface reconstructions of the Buddha using the pseudoinverse (top row) and smoothed RANSAC (bottom row, 25 iterations), shown from three viewing angles. The surfaces are shaded using the estimated normal fields.}
