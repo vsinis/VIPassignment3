@@ -117,12 +117,13 @@ We first applied the Woodham's method from Section~\ref{sec:modeling} to the Bee
 \noindent The front view in Figure~\ref{fig:beethoven_depth} reveals fine details such as the hair and collar, indicating that the normals are accurate where Lambert's law applies. From the side, the shape is plausible but flatter than a real head. Near the silhouette $n_3$ approaches zero, so the slopes $-n_1/n_3$ and $-n_2/n_3$ become unreliable and the edges are flattened. In addition, integration only recovers depth up to an additive constant, so the absolute distance to the camera is unknown. The back view is open and hollow, showing that photometric stereo yields a 2.5D depth map of the visible surface rather than a closed 3D model.
 
 \section{Mat Vase Dataset}
-
 As for Beethoven (Section~\ref{sec:beethoven}), we restrict the computation
 to the pixels inside the mask. Their intensities are stacked into a
 $3 \times 24\,828$ matrix $J$, and the albedo-modulated normal field is
-obtained as $M = S^{-1}J$. The albedo is mostly uniform, as expected for an
-object with a single material.
+obtained as $M = S^{-1}J$. The albedo in Figure~\ref{fig:mat_maps} is uniform
+over most of the vase, as expected for a single material. It deviates near the
+silhouette, probably because some of these pixels are shadowed under one of
+the lights. 
 
 
 
@@ -130,30 +131,98 @@ object with a single material.
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=1\linewidth]{mat_vase_woodham_maps.png}
-    \caption{Mat vase: albedo; n1, n2, n3 components}
-    \label{fig:placeholder}
+    \includegraphics[width=1\linewidth]{figures/mat_vase_maps.png}
+    \caption{Mat vase: albedo and normal components.}
+\label{fig:mat_maps}
 \end{figure}
 
+\noindent The normals vary smoothly: $n_1$ increases from left to right,
+$n_2$ follows the changing profile from neck to base, and $n_3$ is largest
+where the surface faces the camera. To obtain depth, we used \texttt{unbiased\_integrate}, which solves a Poisson
+equation so that the slopes of the surface match those given by the normals
+as well as possible. Only pixels inside the mask are included, so the
+background does not influence the shape.The depth map (Figure~\ref{fig:mat_depth}) recovers the shape of the vase, with a slightly ragged outline where $n_3$ is small and the slopes become unreliable.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{figures/mat_vase_depth.png}
+    \caption{Mat vase depth}
+    \label{fig:mat_depth}
+\end{figure}
 
 \section{Shiny Vase Dataset}
+
+We applied the same method to the shiny vase. Its specular highlights violate
+Lambert's law, and Woodham's method explains the extra brightness through
+$\mathbf{m}$. This appears as isolated spots in both the albedo and the normals
+(Figure~\ref{fig:shiny_woodham}). After integration, the wrong normals produce
+sharp spikes on the neck and body, clearly visible from the side
+(Figure~\ref{fig:shiny_depth})
+
+
 \begin{figure}[H]
     \centering
-    \includegraphics[width=1\linewidth]{shiny_vase_ransac2_maps.png}
-    \caption{Shiny vase: albedo; n1, n2, n3 components}
-    \label{fig:placeholder}
+    \includegraphics[width=1\linewidth]{figures/shiny_vase_woodham_maps.png}
+    \caption{Shiny vase, Woodham: albedo and normal components.}
+\label{fig:shiny_woodham}
 \end{figure}
 
- - Pixels corresponding to specular reflections have outlying albedo values
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{figures/shiny_vase_woodham_depth.png}
+   \caption{Shiny vase, Woodham: depth from the front and side.}
+\label{fig:shiny_depth}
+\end{figure}
+
 
 \subsection{Shiny Vase with RANSAC}
+We then estimated $\mathbf{m}$ with RANSAC using a threshold of 2.0. RANSAC is run separately for each pixel. It fits $\mathbf{m}$ to a sample of
+three measurements and counts those whose residual is within the threshold. The result
+(Figure~\ref{fig:shiny_ransac}) coincides with Woodham's. With three images,
+the three measurements determine the three unknowns exactly, so there is no
+redundant measurement with which to detect an outlier. RANSAC could give a
+better estimate with more images, as for shiny vase 2. 
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{figures/shiny_vase_ransac_maps.png}
+    \caption{Shiny vase, RANSAC: albedo and normal components.}
+\label{fig:shiny_ransac}
+\end{figure}
+
+
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{figures/shiny_vase_ransac_depth.png}
+    \caption{Shiny vase, RANSAC: depth from the front and side.}
+\label{fig:shiny_ransac_depth}
+\end{figure}
+
+% of images is equal to the amount of light direction vector components, the RANSAC result coincides with the closed solution as per Woodham. 
+
+\subsection{RANSAC with Smoothing}
+
+We smoothed the RANSAC normals with 50 and 200 iterations
+(Figure~\ref{fig:shiny_smooth}). After 50 iterations the spikes are gone from
+the depth map, although faint spots remain in $n_1$ and $n_2$. After 200 they
+have almost disappeared. The overall shape is preserved, since the vase has
+little fine detail to lose. The normals at the highlights are filled in from
+their surroundings rather than recovered from the measurements.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\linewidth]{figures/shiny_vase_smoothing.png}
+   \caption{Shiny vase, RANSAC: normals and depth with 0, 50 and 200 smoothing iterations.}
+\label{fig:shiny_smooth}
+\end{figure}
+
 
 \section{Shiny Vase2 Dataset}
 We used the same steps as in Section~\ref{sec:beethoven}, but this dataset has 22 images, so $J$ has shape $22 \times 24\,828$. The matrix $S$ is not square, so we used the pseudo-inverse, $M = S^{\dagger}J$.
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.85\textwidth]{shiny_vase2_albedo_normals.png}
+    \includegraphics[width=1\textwidth]{shiny_vase2_albedo_normals.png}
     \caption{Shiny vase 2: albedo and components of the unit normals. Top: pseudo-inverse (Woodham). Bottom: RANSAC with threshold 2.0. Each quantity has the same scale in both rows.}
     \label{fig:shiny_vase2_normals}
 \end{figure}
@@ -171,9 +240,6 @@ We expected RANSAC to work better, because highlights and shadows affect only a 
 
 Finally, we smoothed the RANSAC normals with \texttt{smooth\_normal\_field}, using 10, 100 and 1000 iterations. On average the normals changed by $0.13^\circ$, $0.51^\circ$ and $2.64^\circ$, mostly near the edges. The RANSAC normals have almost no noise, so smoothing does not improve them. With 1000 iterations the vase becomes flatter: its depth range goes from 63.6 to 59.3 pixels (Figure~\ref{fig:shiny_vase2_depth}).
 
-
-
-\newpage
 \section{Buddha Dataset}
 
 % Figures 
@@ -196,7 +262,7 @@ Afterwards, the pseudoinverse estimation was replaced with RANSAC, using thresho
 
 The initial RANSAC estimates captured the overall shape of the Buddha, although some noise was visible in the estimated normal components. A comparison of the components before and after smoothing showed that smoothing reduced these irregularities while preserving the main facial structure (Figure~\ref{fig:buddha_normals}). The initial depth reconstruction contained considerable artifacts, partly due to normal estimates with small third components. Since the integration uses the slopes ($z_x=-n_1/n_3$) and ($z_y=-n_2/n_3$), values of ($n_3$) close to zero can produce large gradients.
 
-We therefore applied \texttt{smooth\_normal\_field} to the estimated normals. Smoothing substantially reduced the problematic variations, increasing the minimum absolute value of ($n_3$) from approximately 0.00028 to 0.506 in the smoothed field. We also experimented with different iteration counts, finding that approximately 10–50 iterations provided a reasonable balance between reducing irregularities and preserving facial details. We selected 25 iterations for the final RANSAC reconstruction.
+We therefore applied \texttt{smooth\_normal\_field} to the estimated normals. Smoothing substantially reduced the problematic variations, increasing the minimum absolute value of ($n_3$) approximately 0.00018 to 0.317 after 25 iterations. We also experimented with different iteration counts, finding that approximately 10–50 iterations provided a reasonable balance between reducing irregularities and preserving facial details. We selected 25 iterations for the final RANSAC reconstruction.
 
 As shown in Figure~\ref{fig:buddha_depth}, the pseudoinverse produced the more detailed reconstruction, with clearly defined facial features, particularly around the nose, lips and eyes. The ears and headdress are also more distinct, although the surface exhibits more irregularities, giving it a somewhat rougher appearance. In comparison, the smoothed RANSAC reconstruction produces a more uniform surface while retaining the main facial features. However, some details around the ears, hair and headdress become less distinct. This is also noticeable in the side view, where the RANSAC reconstruction appears less clearly defined than the pseudoinverse result. Overall, the pseudoinverse provides the more visually detailed reconstruction, whereas smoothing the RANSAC estimates improves surface regularity at the cost of some finer details.
 
@@ -226,20 +292,5 @@ The face dataset contains 27 images of a real male person. The intensity matrix 
 The resulting albedo image captures the main facial features such as eyes, nose, and mouth, as well as variations in skin texture like stubble, moles, and skin discoloration as shown in Figure \ref{fig:face_normals}. Overall, the albedo image is coherent with some visible pixel-level noise across the face. The three normal components (X, Y, and Z) in the top row of Figure \ref{fig:face_normals} reveal complementary aspects of the estimated surface orientation. For instance, normal X shows differences between the left-to-right intensities reflecting the changes in surface orientation along the horizontal direction. Then, normal Y captures vertical surface orientation changes, particularly around the eyes, nose, and mouth. Lastly, normal Z shows the surface orientation relative to the camera-facing direction. The brighter regions generally indicate normals pointing more towards the viewing direction. Despite capturing the overall facial structure, the normal maps contain noticeable irregularities. This motivated us to investigate whether smoothing could reduce these variations while preserving the important facial details.
 
 The effect of smoothing was investigated using 5, 10, 25, 50 and 100 iterations. The results showed a clear trade-off between noise reduction and preservation of facial details. With 5 iterations, the smoothed normal components remained relatively close to the original estimates, meaning that noise was still present. At 10 iterations, the smoothing provided a good balance, reducing small variations while keeping the overall shapes of the eyes, nose and lips clearly visible. Using 25 iterations also produced reasonable results, but caused some additional loss of detail. At 50 and 100 iterations, the normal components became too smooth, making important facial features blurry. Therefore, 10 iterations were selected as the preferred setting (shown in the bottom row of Figure \ref{fig:face_normals}), as it reduced unnecessary variations without sacrificing too much of the facial structure.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 \end{document}
