@@ -48,7 +48,7 @@ def _(Path, ps_utils):
         """Load a dataset from data/ and return I, mask, S."""
         return ps_utils.read_data_file(str(DATA_DIR / name))
 
-    return
+    return (FIG_DIR,)
 
 
 @app.cell
@@ -93,27 +93,88 @@ def _(mo):
     return
 
 
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Plotting helpers
+    `show` plots the albedo and normal components, integrates the normals to depth
+    and shows the front and side views. `show_smoothing` compares the normals and
+    depth for 0, 50 and 200 smoothing iterations. All figures are saved in `figures/`.
+    """)
+    return
+
+
 @app.cell
-def _(np, plt, ps_utils):
+def _(FIG_DIR, np, plt, ps_utils):
+    def plot_depth(a, z, mask, azim):
+        y, x = np.mgrid[:mask.shape[0], :mask.shape[1]]
+        X, Y, Z = x, -z, -y              # width, depth, height
+        a.plot_surface(X, Y, Z, color="lightgray", shade=True,
+                       rcount=mask.shape[0], ccount=mask.shape[1],
+                       linewidth=0, antialiased=False)
+        a.set_box_aspect((np.ptp(X), max(np.nanmax(Y) - np.nanmin(Y), 1), np.ptp(Z)))
+        a.view_init(elev=0, azim=azim)
+        a.set_axis_off()
+
 
     def show(rho, n1, n2, n3, mask, title):
-        fig, ax = plt.subplots(1, 4, figsize=(14, 3.5))
-        for a, img, name in zip(ax, [rho, n1, n2, n3], ["albedo", "n1", "n2", "n3"]):
+        FIG_DIR.mkdir(exist_ok=True)
+        name = title.lower().replace(" ", "_")
+
+        maps, ax = plt.subplots(1, 4, figsize=(14, 3.5))
+        for a, img, label in zip(ax, [rho, n1, n2, n3], ["albedo", "n1", "n2", "n3"]):
             a.imshow(np.where(mask, img, np.nan), cmap="gray")
-            a.set_title(f"{title}: {name}")
+            a.set_title(f"{title}: {label}")
             a.axis("off")
+        maps.savefig(FIG_DIR / f"{name}_maps.png", dpi=200, bbox_inches="tight")
 
         z = ps_utils.unbiased_integrate(n1, n2, n3, mask)
-        y, x = np.mgrid[:mask.shape[0], :mask.shape[1]]
-        fig = plt.figure(figsize=(12, 4))
-        for i, (elev, azim) in enumerate([(90, -90), (45, -45), (30, -120)]):
-            a = fig.add_subplot(1, 3, i + 1, projection="3d")
-            a.plot_surface(x, y, z, cmap="gray")
-            a.invert_yaxis()
-            a.view_init(elev, azim)
+        depth = plt.figure(figsize=(8, 5))
+        for i, (view, azim) in enumerate([("front", -90), ("side", 0)]):
+            a = depth.add_subplot(1, 2, i + 1, projection="3d")
+            plot_depth(a, z, mask, azim)
+            a.set_title(f"{title}: {view}")
+        depth.savefig(FIG_DIR / f"{name}_depth.png", dpi=200, bbox_inches="tight")
         plt.show()
 
-    return (show,)
+
+    def show_smoothing(n1, n2, n3, mask, name, iters_list=(0, 50, 200)):
+        FIG_DIR.mkdir(exist_ok=True)
+        fig = plt.figure(figsize=(14, 3.5 * len(iters_list)))
+        for row, iters in enumerate(iters_list):
+            normals = (n1, n2, n3)
+            if iters > 0:
+                normals = ps_utils.smooth_normal_field(
+                    n1.copy(), n2.copy(), n3.copy(), mask, iters=iters)
+            label = f"{iters} iterations" if iters else "no smoothing"
+
+            for col, (img, comp) in enumerate(zip(normals, ["n1", "n2", "n3"])):
+                a = fig.add_subplot(len(iters_list), 5, row * 5 + col + 1)
+                a.imshow(np.where(mask, img, np.nan), cmap="gray", vmin=-1, vmax=1)
+                a.set_title(f"{comp}, {label}")
+                a.axis("off")
+
+            z = ps_utils.unbiased_integrate(*normals, mask)
+            for col, (view, azim) in enumerate([("front", -90), ("side", 0)], start=3):
+                a = fig.add_subplot(len(iters_list), 5, row * 5 + col + 1, projection="3d")
+                plot_depth(a, z, mask, azim)
+                a.set_title(f"{view}, {label}")
+
+        fig.tight_layout()
+        fig.savefig(FIG_DIR / f"{name}.png", dpi=200, bbox_inches="tight")
+        plt.show()
+
+    return show, show_smoothing
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    The intensities inside the mask form $J$ (3 × nz). We solve $M = S^{-1}J$, then
+    split each column $\mathbf{m}$ into the albedo $\rho = \|\mathbf{m}\|$ and the
+    normal $\mathbf{n} = \mathbf{m}/\rho$.
+    """)
+    return
 
 
 @app.cell
@@ -142,13 +203,22 @@ def _(mo):
     return
 
 
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Woodham
+    Same steps as for mat_vase. The specular highlights violate Lambert's law and
+    give wrong albedo and normals there, which show up as spikes in the depth.
+    """)
+    return
+
+
 @app.cell
 def _(np, ps_utils, show):
     I_SHINY_VASE, mask_SHINY_VASE, S_SHINY_VASE = ps_utils.read_data_file("data/shiny_vase.mat")
     mask_SHINY_VASE = mask_SHINY_VASE.astype(bool)
     J_SHINY_VASE = I_SHINY_VASE.astype(float)[mask_SHINY_VASE].T
 
-    print(J_SHINY_VASE.shape)
 
     M_SHINY_VASE = np.linalg.inv(S_SHINY_VASE) @ J_SHINY_VASE
     albedo_SHINY_VASE = np.linalg.norm(M_SHINY_VASE, axis=0)
@@ -157,16 +227,19 @@ def _(np, ps_utils, show):
     rho_SHINY_VASE, n1_SHINY_VASE, n2_SHINY_VASE, n3_SHINY_VASE = (np.zeros(mask_SHINY_VASE.shape) for _ in range(4))
     rho_SHINY_VASE[mask_SHINY_VASE], n1_SHINY_VASE[mask_SHINY_VASE], n2_SHINY_VASE[mask_SHINY_VASE], n3_SHINY_VASE[mask_SHINY_VASE] = albedo_SHINY_VASE, N_SHINY_VASE[0], N_SHINY_VASE[1], N_SHINY_VASE[2]
     show(rho_SHINY_VASE, n1_SHINY_VASE, n2_SHINY_VASE, n3_SHINY_VASE, mask_SHINY_VASE, "shiny_vase Woodham")
-    return (
-        J_SHINY_VASE,
-        M_SHINY_VASE,
-        S_SHINY_VASE,
-        mask_SHINY_VASE,
-        n1_SHINY_VASE,
-        n2_SHINY_VASE,
-        n3_SHINY_VASE,
-        rho_SHINY_VASE,
-    )
+    return J_SHINY_VASE, M_SHINY_VASE, S_SHINY_VASE, mask_SHINY_VASE
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### RANSAC
+    Each pixel is fitted separately. A measurement is an inlier if
+    $|I_i - \mathbf{s}_i \cdot \mathbf{m}| \le 2.0$. With only 3 images, every
+    sample contains all the measurements, so no outlier can be rejected and we
+    expect the same result as Woodham.
+    """)
+    return
 
 
 @app.cell
@@ -193,23 +266,30 @@ def _(
     rho_SHINY_VASE_RANSAC, n1_SHINY_VASE_RANSAC, n2_SHINY_VASE_RANSAC, n3_SHINY_VASE_RANSAC = (np.zeros(mask_SHINY_VASE.shape) for _ in range(4))
     rho_SHINY_VASE_RANSAC[mask_SHINY_VASE], n1_SHINY_VASE_RANSAC[mask_SHINY_VASE], n2_SHINY_VASE_RANSAC[mask_SHINY_VASE], n3_SHINY_VASE_RANSAC[mask_SHINY_VASE] = albedo, N[0], N[1], N[2]
     show(rho_SHINY_VASE_RANSAC, n1_SHINY_VASE_RANSAC, n2_SHINY_VASE_RANSAC, n3_SHINY_VASE_RANSAC, mask_SHINY_VASE, "shiny_vase RANSAC")
+    return n1_SHINY_VASE_RANSAC, n2_SHINY_VASE_RANSAC, n3_SHINY_VASE_RANSAC
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Smoothing
+    `smooth_normal_field` diffuses the RANSAC normals on the unit sphere with step
+    size `tau = 0.05`. It reduces the isolated highlight errors by making each
+    normal more like its neighbours, but it does not recover them from the images.
+    """)
     return
 
 
 @app.cell
 def _(
     mask_SHINY_VASE,
-    n1_SHINY_VASE,
-    n2_SHINY_VASE,
-    n3_SHINY_VASE,
-    ps_utils,
-    rho_SHINY_VASE,
-    show,
+    n1_SHINY_VASE_RANSAC,
+    n2_SHINY_VASE_RANSAC,
+    n3_SHINY_VASE_RANSAC,
+    show_smoothing,
 ):
-    for iters in [50, 200]:
-        s1, s2, s3 = ps_utils.smooth_normal_field(
-            n1_SHINY_VASE.copy(), n2_SHINY_VASE.copy(), n3_SHINY_VASE.copy(), mask_SHINY_VASE, iters=iters)
-        show(rho_SHINY_VASE, s1, s2, s3, mask_SHINY_VASE, f"shiny_vase smoothed {iters}")
+    show_smoothing(n1_SHINY_VASE_RANSAC, n2_SHINY_VASE_RANSAC, n3_SHINY_VASE_RANSAC,
+                   mask_SHINY_VASE, "shiny_vase_smoothing")
     return
 
 
