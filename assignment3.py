@@ -265,110 +265,214 @@ def _(shade, z):
     fig3d
 
 
-@app.cell(hide_code=True)
+@app.cell
 def _(mo):
     mo.md("""
     ## 3. mat_vase
 
     3 images, synthetic. Same steps as Beethoven.
     """)
-
-
-@app.cell
-def _(FIG_DIR, load, np, plt, ps_utils, random):
-    def vase_woodham(J, S):
-        """Least-squares albedo-scaled normals. J: (k, npix), S: (k, 3) -> M: (3, npix).
-        For k = 3 and invertible S the pseudo-inverse equals the inverse."""
-        return np.linalg.pinv(S) @ J
-
-    def vase_ransac(J, S, threshold):
-        """Robust estimate, one pixel at a time. Falls back to least squares
-        for pixels where RANSAC returns no model."""
-        random.seed(0)  # ps_utils samples with the random module
-        M = vase_woodham(J, S)
-        failed = 0
-        for p in range(J.shape[1]):
-            result = ps_utils.ransac_3dvector((J[:, p], S), threshold, verbose=0)
-            if result is None:
-                failed += 1
-            else:
-                M[:, p] = result[0]
-        print(f"RANSAC fell back to least squares on {failed}/{J.shape[1]} pixels")
-        return M
-
-    def vase_fields(M, mask):
-        """Split M into an albedo image and unit normal images n1, n2, n3."""
-        rho = np.linalg.norm(M, axis=0)
-        N = M / np.maximum(rho, 1e-12)
-        N[:, rho < 1e-12] = np.array([[0.], [0.], [1.]])  # black pixels: face camera
-        albedo = np.full(mask.shape, np.nan)
-        albedo[mask] = rho
-        normals = []
-        for c in range(3):
-            field = np.zeros(mask.shape)
-            field[mask] = N[c]
-            normals.append(field)
-        return albedo, normals
-
-    def vase_figures(tag, albedo, normals, mask):
-        """Save and return two figures: albedo with normal components, and three views of the depth map."""
-        fig_maps, axes = plt.subplots(1, 4, figsize=(14, 3.5))
-        images = [albedo] + [np.where(mask, n, np.nan) for n in normals]
-        for a, img, title in zip(axes, images, ["albedo", "n1", "n2", "n3"]):
-            fig_maps.colorbar(a.imshow(img, cmap="gray"), ax=a, shrink=0.7)
-            a.set_title(title)
-            a.axis("off")
-        fig_maps.savefig(FIG_DIR / f"{tag}_maps.png", dpi=150, bbox_inches="tight")
-
-        z = ps_utils.unbiased_integrate(*normals, mask)
-        y, x = np.mgrid[:mask.shape[0], :mask.shape[1]]
-        fig_depth = plt.figure(figsize=(12, 4))
-        for i, (elev, azim) in enumerate([(90, -90), (45, -45), (30, -120)]):
-            a = fig_depth.add_subplot(1, 3, i + 1, projection="3d")
-            a.plot_surface(x, y, z, cmap="viridis", linewidth=0)
-            a.invert_yaxis()  # image row 0 at the top
-            a.set_box_aspect((np.ptp(x), np.ptp(y), max(np.nanmax(z) - np.nanmin(z), 1)))
-            a.view_init(elev, azim)
-            a.set_title(f"elev {elev}, azim {azim}")
-        fig_depth.savefig(FIG_DIR / f"{tag}_depth.png", dpi=150, bbox_inches="tight")
-        return [fig_maps, fig_depth]
-
-    def vase_run(name, threshold=None, smooth_iters=()):
-        """Woodham, then RANSAC and smoothing when a threshold is given; return all figures."""
-        I_vase, mask_vase, S_vase = load(name)
-        mask_vase = mask_vase.astype(bool)
-        J = I_vase.astype(float)[mask_vase].T  # (k, number of masked pixels)
-        figures = vase_figures(f"{name}_woodham", *vase_fields(vase_woodham(J, S_vase), mask_vase), mask_vase)
-        if threshold is not None:
-            albedo, normals = vase_fields(vase_ransac(J, S_vase, threshold), mask_vase)
-            figures += vase_figures(f"{name}_ransac{threshold:g}", albedo, normals, mask_vase)
-            for iters in smooth_iters:
-                # copies, so each run starts from the unsmoothed field
-                smoothed = ps_utils.smooth_normal_field(*[n.copy() for n in normals], mask_vase, iters=iters)
-                figures += vase_figures(f"{name}_ransac{threshold:g}_smooth{iters}", albedo, smoothed, mask_vase)
-        return figures
-
-    return (vase_run,)
-
-
-@app.cell
-def _(mo, vase_run):
-    mo.vstack(vase_run("mat_vase"))
     return
 
 
 @app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Plotting helpers
+    `show` plots the albedo and normal components, integrates the normals to depth
+    and shows the front and side views. `show_smoothing` compares the normals and
+    depth for 0, 50 and 200 smoothing iterations. All figures are saved in `figures/`.
+    """)
+    return
+
+
+@app.cell
+def _(FIG_DIR, mo, np, plt, ps_utils):
+    def plot_depth(a, z, mask, azim):
+        y, x = np.mgrid[:mask.shape[0], :mask.shape[1]]
+        X, Y, Z = x, -z, -y              # width, depth, height
+        a.plot_surface(X, Y, Z, color="lightgray", shade=True,
+                       rcount=mask.shape[0], ccount=mask.shape[1],
+                       linewidth=0, antialiased=False)
+        a.set_box_aspect((np.ptp(X), max(np.nanmax(Y) - np.nanmin(Y), 1), np.ptp(Z)))
+        a.view_init(elev=0, azim=azim)
+        a.set_axis_off()
+
+
+    def show(rho, n1, n2, n3, mask, title):
+        FIG_DIR.mkdir(exist_ok=True)
+        name = title.lower().replace(" ", "_")
+
+        maps, ax = plt.subplots(1, 4, figsize=(14, 3.5))
+        for a, img, label in zip(ax, [rho, n1, n2, n3], ["albedo", "n1", "n2", "n3"]):
+            a.imshow(np.where(mask, img, np.nan), cmap="gray")
+            a.set_title(f"{title}: {label}")
+            a.axis("off")
+        maps.savefig(FIG_DIR / f"{name}_maps.png", dpi=200, bbox_inches="tight")
+
+        z = ps_utils.unbiased_integrate(n1, n2, n3, mask)
+        depth = plt.figure(figsize=(8, 5))
+        for i, (view, azim) in enumerate([("front", -90), ("side", 0)]):
+            a = depth.add_subplot(1, 2, i + 1, projection="3d")
+            plot_depth(a, z, mask, azim)
+            a.set_title(f"{title}: {view}")
+        depth.savefig(FIG_DIR / f"{name}_depth.png", dpi=200, bbox_inches="tight")
+        return mo.vstack([maps, depth])
+
+
+    def show_smoothing(n1, n2, n3, mask, name, iters_list=(0, 50, 200)):
+        FIG_DIR.mkdir(exist_ok=True)
+        fig = plt.figure(figsize=(14, 3.5 * len(iters_list)))
+        for row, iters in enumerate(iters_list):
+            normals = (n1, n2, n3)
+            if iters > 0:
+                normals = ps_utils.smooth_normal_field(
+                    n1.copy(), n2.copy(), n3.copy(), mask, iters=iters)
+            label = f"{iters} iterations" if iters else "no smoothing"
+
+            for col, (img, comp) in enumerate(zip(normals, ["n1", "n2", "n3"])):
+                a = fig.add_subplot(len(iters_list), 5, row * 5 + col + 1)
+                a.imshow(np.where(mask, img, np.nan), cmap="gray", vmin=-1, vmax=1)
+                a.set_title(f"{comp}, {label}")
+                a.axis("off")
+
+            z = ps_utils.unbiased_integrate(*normals, mask)
+            for col, (view, azim) in enumerate([("front", -90), ("side", 0)], start=3):
+                a = fig.add_subplot(len(iters_list), 5, row * 5 + col + 1, projection="3d")
+                plot_depth(a, z, mask, azim)
+                a.set_title(f"{view}, {label}")
+
+        fig.tight_layout()
+        fig.savefig(FIG_DIR / f"{name}.png", dpi=200, bbox_inches="tight")
+        return fig
+
+    return show, show_smoothing
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    The intensities inside the mask form $J$ (3 × nz). We solve $M = S^{-1}J$, then
+    split each column $\mathbf{m}$ into the albedo $\rho = \|\mathbf{m}\|$ and the
+    normal $\mathbf{n} = \mathbf{m}/\rho$.
+    """)
+    return
+
+
+@app.cell
+def _(load, np, show):
+    I_MAT_VASE, mask_MAT_VASE, S_MAT_VASE = load("mat_vase")
+    mask_MAT_VASE = mask_MAT_VASE.astype(bool)
+    J_MAT_VASE = I_MAT_VASE.astype(float)[mask_MAT_VASE].T          # (3, nz)
+
+    M_MAT_VASE = np.linalg.inv(S_MAT_VASE) @ J_MAT_VASE             # (3, nz)
+    albedo_MAT_VASE = np.linalg.norm(M_MAT_VASE, axis=0) 
+    N_MAT_VASE = M_MAT_VASE / np.maximum(albedo_MAT_VASE, 1e-12)
+
+    rho_MAT_VASE, n1_MAT_VASE, n2_MAT_VASE, n3_MAT_VASE = (np.zeros(mask_MAT_VASE.shape) for _ in range(4))
+    rho_MAT_VASE[mask_MAT_VASE], n1_MAT_VASE[mask_MAT_VASE], n2_MAT_VASE[mask_MAT_VASE], n3_MAT_VASE[mask_MAT_VASE] = albedo_MAT_VASE, N_MAT_VASE[0], N_MAT_VASE[1], N_MAT_VASE[2]
+    show(rho_MAT_VASE, n1_MAT_VASE, n2_MAT_VASE, n3_MAT_VASE, mask_MAT_VASE, "mat_vase")
+    return
+
+
+@app.cell
 def _(mo):
     mo.md("""
     ## 4. shiny_vase
 
     3 images, synthetic, with specular highlights. Woodham as above and comment; then RANSAC per pixel (threshold at most 2.0), albedo and normals, comparison with Woodham; then `smooth_normal_field` with different `iters`.
     """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Woodham
+    Same steps as for mat_vase. The specular highlights violate Lambert's law and
+    give wrong albedo and normals there, which show up as spikes in the depth.
+    """)
+    return
 
 
 @app.cell
-def _(mo, vase_run):
-    mo.vstack(vase_run("shiny_vase", threshold=2.0, smooth_iters=(50, 200, 1000)))
+def _(load, np, show):
+    I_SHINY_VASE, mask_SHINY_VASE, S_SHINY_VASE = load("shiny_vase")
+    mask_SHINY_VASE = mask_SHINY_VASE.astype(bool)
+    J_SHINY_VASE = I_SHINY_VASE.astype(float)[mask_SHINY_VASE].T
+
+
+    M_SHINY_VASE = np.linalg.inv(S_SHINY_VASE) @ J_SHINY_VASE
+    albedo_SHINY_VASE = np.linalg.norm(M_SHINY_VASE, axis=0)
+    N_SHINY_VASE = M_SHINY_VASE / np.maximum(albedo_SHINY_VASE, 1e-12)
+
+    rho_SHINY_VASE, n1_SHINY_VASE, n2_SHINY_VASE, n3_SHINY_VASE = (np.zeros(mask_SHINY_VASE.shape) for _ in range(4))
+    rho_SHINY_VASE[mask_SHINY_VASE], n1_SHINY_VASE[mask_SHINY_VASE], n2_SHINY_VASE[mask_SHINY_VASE], n3_SHINY_VASE[mask_SHINY_VASE] = albedo_SHINY_VASE, N_SHINY_VASE[0], N_SHINY_VASE[1], N_SHINY_VASE[2]
+    show(rho_SHINY_VASE, n1_SHINY_VASE, n2_SHINY_VASE, n3_SHINY_VASE, mask_SHINY_VASE, "shiny_vase Woodham")
+    return J_SHINY_VASE, M_SHINY_VASE, S_SHINY_VASE, mask_SHINY_VASE
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### RANSAC
+    Each pixel is fitted separately. A measurement is an inlier if
+    $|I_i - \mathbf{s}_i \cdot \mathbf{m}| \le 2.0$. With only 3 images, every
+    sample contains all the measurements, so no outlier can be rejected and we
+    expect the same result as Woodham.
+    """)
+    return
+
+
+@app.cell
+def _(
+    J_SHINY_VASE,
+    M_SHINY_VASE,
+    S_SHINY_VASE,
+    mask_SHINY_VASE,
+    np,
+    ps_utils,
+    random,
+    show,
+):
+    random.seed(0)  # ps_utils samples with the random module
+    M_ransac = M_SHINY_VASE.copy()                  # keeps Woodham's value if RANSAC fails
+    for p in range(J_SHINY_VASE.shape[1]):
+        result = ps_utils.ransac_3dvector((J_SHINY_VASE[:, p], S_SHINY_VASE), 2.0, verbose=0)
+        m = result[0] if isinstance(result, tuple) else result
+        if m is not None:
+            M_ransac[:, p] = np.ravel(m)
+
+    albedo_RANSAC = np.linalg.norm(M_ransac, axis=0)
+    N_RANSAC = M_ransac / np.maximum(albedo_RANSAC, 1e-12)
+
+    rho_SHINY_VASE_RANSAC, n1_SHINY_VASE_RANSAC, n2_SHINY_VASE_RANSAC, n3_SHINY_VASE_RANSAC = (np.zeros(mask_SHINY_VASE.shape) for _ in range(4))
+    rho_SHINY_VASE_RANSAC[mask_SHINY_VASE], n1_SHINY_VASE_RANSAC[mask_SHINY_VASE], n2_SHINY_VASE_RANSAC[mask_SHINY_VASE], n3_SHINY_VASE_RANSAC[mask_SHINY_VASE] = albedo_RANSAC, N_RANSAC[0], N_RANSAC[1], N_RANSAC[2]
+    show(rho_SHINY_VASE_RANSAC, n1_SHINY_VASE_RANSAC, n2_SHINY_VASE_RANSAC, n3_SHINY_VASE_RANSAC, mask_SHINY_VASE, "shiny_vase RANSAC")
+    return n1_SHINY_VASE_RANSAC, n2_SHINY_VASE_RANSAC, n3_SHINY_VASE_RANSAC
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Smoothing
+    `smooth_normal_field` diffuses the RANSAC normals on the unit sphere with step
+    size `tau = 0.05`. It reduces the isolated highlight errors by making each
+    normal more like its neighbours, but it does not recover them from the images.
+    """)
+    return
+
+
+@app.cell
+def _(
+    mask_SHINY_VASE,
+    n1_SHINY_VASE_RANSAC,
+    n2_SHINY_VASE_RANSAC,
+    n3_SHINY_VASE_RANSAC,
+    show_smoothing,
+):
+    show_smoothing(n1_SHINY_VASE_RANSAC, n2_SHINY_VASE_RANSAC, n3_SHINY_VASE_RANSAC,
+                   mask_SHINY_VASE, "shiny_vase_smoothing")
     return
 
 
@@ -513,33 +617,581 @@ def _(mo):
     """)
 
 
-@app.cell(hide_code=True)
+@app.cell
 def _(mo):
     mo.md("""
     ## 6. Buddha
 
     10 images, real. Woodham with the pseudo-inverse; then RANSAC with threshold at least 25.0 (experiment with it), and smoothing with different `iters`.
     """)
+    return
 
 
 @app.cell
-def _():
-    # TODO
+def _(load, np, ps_utils):
+    # Load the dataset and construct the intensity matrix J.
+    # Each row of J represents one light source, and each column represents one masked pixel.
+    buddha_I, buddha_mask, buddha_S = load("Buddha.mat")
+    buddha_mask_bool = buddha_mask.astype(bool)
+    buddha_nz = np.count_nonzero(buddha_mask_bool)
+    buddha_J = buddha_I[buddha_mask_bool, :].T
+
+    print("Images shape:", buddha_I.shape)
+    print("Mask shape:", buddha_mask.shape)
+    print("Light direction matrix shape:", buddha_S.shape)
+    print("Pixels inside mask:", buddha_nz)
+    print("J shape:", buddha_J.shape)
+
+    # Woodham estimation using the pseudoinverse.
+    # Estimate the albedo-modulated normal vectors for all masked pixels.
+    # The vector magnitude gives the albedo, while its direction gives the unit normal.
+    buddha_S_pinv = np.linalg.pinv(buddha_S)
+    buddha_M = buddha_S_pinv @ buddha_J
+    buddha_albedo = np.linalg.norm(buddha_M, axis=0)
+
+    buddha_N = buddha_M / buddha_albedo[np.newaxis, :]
+    buddha_n1 = np.zeros(buddha_mask.shape, dtype=float)
+    buddha_n2 = np.zeros(buddha_mask.shape, dtype=float)
+    buddha_n3 = np.zeros(buddha_mask.shape, dtype=float)
+    buddha_n1[buddha_mask_bool] = buddha_N[0, :]
+    buddha_n2[buddha_mask_bool] = buddha_N[1, :]
+    buddha_n3[buddha_mask_bool] = buddha_N[2, :]
+
+    buddha_albedo_img = np.zeros(buddha_mask.shape, dtype=float)
+    buddha_albedo_img[buddha_mask_bool] = buddha_albedo
+
+    buddha_normal_lengths = np.linalg.norm(buddha_N, axis=0)
+    print("Pseudoinverse M shape:", buddha_M.shape)
+    print("Mean normal length:", np.mean(buddha_normal_lengths))
+    print("Minimum normal length:", np.min(buddha_normal_lengths))
+    print("Maximum normal length:", np.max(buddha_normal_lengths))
+
+    # Integrate the pseudoinverse normal field to obtain depth.
+    # This reconstructs the surface from the estimated normal directions.
+    buddha_z = ps_utils.unbiased_integrate(
+        buddha_n1, buddha_n2, buddha_n3, buddha_mask_bool
+    )
+    print("Pseudoinverse depth shape:", buddha_z.shape)
+    return (
+        buddha_J,
+        buddha_S,
+        buddha_albedo_img,
+        buddha_mask,
+        buddha_mask_bool,
+        buddha_n1,
+        buddha_n2,
+        buddha_n3,
+        buddha_nz,
+        buddha_z,
+    )
+
+
+@app.cell
+def _(
+    buddha_J,
+    buddha_S,
+    buddha_mask,
+    buddha_mask_bool,
+    buddha_nz,
+    np,
+    ps_utils,
+    random,
+):
+    random.seed(42) # Seed for reproducibility.
+
+    # Run RANSAC for each pixel using the assignment's threshold values.
+    # Compare how different thresholds affect the number of inliers and the resulting estimates.
+    buddha_thresholds = [25.0, 50.0, 100.0, 200.0]
+    buddha_ransac_threshold_results = {}
+
+    for _threshold in buddha_thresholds:
+        _M = np.zeros((3, buddha_nz))
+        _inlier_counts = []
+        _failed = 0
+
+        for _pixel in range(buddha_nz):
+            _result = ps_utils.ransac_3dvector(
+                data=(buddha_J[:, _pixel], buddha_S),
+                threshold=_threshold,
+                verbose=0
+            )
+            if _result is not None:
+                _m, _inliers, _best_fit = _result
+                _M[:, _pixel] = _m
+                _inlier_counts.append(len(_inliers))
+            else:
+                _failed += 1
+
+        buddha_ransac_threshold_results[_threshold] = _M
+        print(f"\nThreshold: {_threshold}")
+        print("Successful estimates:", buddha_nz - _failed)
+        print("Failed estimates:", _failed)
+        print("Average inliers:", np.mean(_inlier_counts) if _inlier_counts else 0)
+
+    # Select threshold 25.0 for the final reconstruction.
+    # Use the strictest tested threshold to reject more inconsistent observations.
+    buddha_chosen_threshold = 25.0
+    buddha_M_ransac = buddha_ransac_threshold_results[buddha_chosen_threshold]
+    buddha_albedo_ransac = np.linalg.norm(buddha_M_ransac, axis=0)
+
+    # Exclude zero-length estimates before normalizing. Only valid estimates can be converted into unit normal vectors.
+    buddha_valid_estimates = buddha_albedo_ransac > 1e-10
+    buddha_N_ransac = np.zeros_like(buddha_M_ransac)
+    buddha_N_ransac[:, buddha_valid_estimates] = (
+        buddha_M_ransac[:, buddha_valid_estimates]
+        / buddha_albedo_ransac[np.newaxis, buddha_valid_estimates]
+    )
+
+    buddha_mask_ransac = np.zeros(buddha_mask.shape, dtype=bool)
+    buddha_mask_ransac[buddha_mask_bool] = buddha_valid_estimates
+
+    buddha_n1_ransac = np.zeros(buddha_mask.shape, dtype=float)
+    buddha_n2_ransac = np.zeros(buddha_mask.shape, dtype=float)
+    buddha_n3_ransac = np.zeros(buddha_mask.shape, dtype=float)
+    buddha_n1_ransac[buddha_mask_bool] = buddha_N_ransac[0, :]
+    buddha_n2_ransac[buddha_mask_bool] = buddha_N_ransac[1, :]
+    buddha_n3_ransac[buddha_mask_bool] = buddha_N_ransac[2, :]
+
+    buddha_albedo_ransac_img = np.zeros(buddha_mask.shape, dtype=float)
+    buddha_albedo_ransac_img[buddha_mask_bool] = buddha_albedo_ransac
+
+    _valid_lengths = np.linalg.norm(
+        buddha_N_ransac[:, buddha_valid_estimates], axis=0
+    )
+    print("\nSelected RANSAC threshold:", buddha_chosen_threshold)
+    print("Zero/near-zero albedo estimates:", np.sum(~buddha_valid_estimates))
+    print("Valid normal estimates:", np.sum(buddha_valid_estimates))
+    print("Mean valid normal length:", np.mean(_valid_lengths))
+    print("Minimum valid normal length:", np.min(_valid_lengths))
+    print("Maximum valid normal length:", np.max(_valid_lengths))
+
+    # Experiment with smoothing iterations and record depth statistics.
+    # Compare how smoothing affects the normal field and the stability of depth integration.
+    buddha_smoothing_iterations = [10, 25, 50, 100]
+    buddha_smoothing_results = {}
+
+    for _iters in buddha_smoothing_iterations:
+        _n1, _n2, _n3 = ps_utils.smooth_normal_field(
+            buddha_n1_ransac,
+            buddha_n2_ransac,
+            buddha_n3_ransac,
+            buddha_mask_ransac,
+            iters=_iters
+        )
+        _lengths = np.sqrt(_n1**2 + _n2**2 + _n3**2)
+        _valid = buddha_mask_ransac & (_lengths > 1e-10)
+        _n1[_valid] /= _lengths[_valid]
+        _n2[_valid] /= _lengths[_valid]
+        _n3[_valid] /= _lengths[_valid]
+
+        _z = ps_utils.unbiased_integrate(_n1, _n2, _n3, _valid)
+        _depth_values = _z[_valid & np.isfinite(_z)]
+        _min_abs_n3 = np.min(np.abs(_n3[_valid]))
+        buddha_smoothing_results[_iters] = (
+            _min_abs_n3,
+            np.percentile(_depth_values, [0, 1, 50, 99, 100])
+        )
+        print(f"\nSmoothing iterations: {_iters}")
+        print("Minimum absolute n3:", _min_abs_n3)
+        print("Depth percentiles [0, 1, 50, 99, 100]:",
+              buddha_smoothing_results[_iters][1])
+
+    # Keep the 25-iteration normal field for the final figures.
+    # Renormalize the smoothed normals so that they remain unit vectors.
+    buddha_n1_ransac_smooth, buddha_n2_ransac_smooth, buddha_n3_ransac_smooth = (
+        ps_utils.smooth_normal_field(
+            buddha_n1_ransac,
+            buddha_n2_ransac,
+            buddha_n3_ransac,
+            buddha_mask_ransac,
+            iters=25
+        )
+    )
+    _smooth_lengths = np.sqrt(
+        buddha_n1_ransac_smooth**2
+        + buddha_n2_ransac_smooth**2
+        + buddha_n3_ransac_smooth**2
+    )
+    _smooth_valid = buddha_mask_ransac & (_smooth_lengths > 1e-10)
+    buddha_n1_ransac_smooth[_smooth_valid] /= _smooth_lengths[_smooth_valid]
+    buddha_n2_ransac_smooth[_smooth_valid] /= _smooth_lengths[_smooth_valid]
+    buddha_n3_ransac_smooth[_smooth_valid] /= _smooth_lengths[_smooth_valid]
+
+    buddha_min_abs_n3_before = np.min(np.abs(
+        buddha_n3_ransac[buddha_mask_ransac]
+    ))
+    buddha_min_abs_n3_after = np.min(np.abs(
+        buddha_n3_ransac_smooth[buddha_mask_ransac]
+    ))
+    print("\nMinimum absolute n3 before smoothing:", buddha_min_abs_n3_before)
+    print("Minimum absolute n3 after 25 iterations:", buddha_min_abs_n3_after)
+
+    # Integrate the smoothed RANSAC normal field to obtain the final depth reconstruction.
+    buddha_z_ransac_smooth = ps_utils.unbiased_integrate(
+        buddha_n1_ransac_smooth,
+        buddha_n2_ransac_smooth,
+        buddha_n3_ransac_smooth,
+        buddha_mask_ransac
+    )
+    print("Smoothed RANSAC depth shape:", buddha_z_ransac_smooth.shape)
+    return (
+        buddha_albedo_ransac_img,
+        buddha_mask_ransac,
+        buddha_n1_ransac_smooth,
+        buddha_n2_ransac_smooth,
+        buddha_n3_ransac_smooth,
+        buddha_z_ransac_smooth,
+    )
+
+
+@app.cell
+def _(
+    FIG_DIR,
+    buddha_albedo_img,
+    buddha_albedo_ransac_img,
+    buddha_mask,
+    buddha_mask_bool,
+    buddha_mask_ransac,
+    buddha_n1,
+    buddha_n1_ransac_smooth,
+    buddha_n2,
+    buddha_n2_ransac_smooth,
+    buddha_n3,
+    buddha_n3_ransac_smooth,
+    buddha_z,
+    buddha_z_ransac_smooth,
+    mo,
+    np,
+    plt,
+):
+    FIG_DIR.mkdir(parents=True, exist_ok=True)
+
+    # Figure 1: pseudoinverse and smoothed RANSAC albedo/normal components.
+    # Crop the images around the masked Buddha and display both estimation methods.
+    _normal_sets = [
+        [buddha_n1, buddha_n2, buddha_n3],
+        [buddha_n1_ransac_smooth, buddha_n2_ransac_smooth,
+         buddha_n3_ransac_smooth]
+    ]
+    _masks = [buddha_mask_bool, buddha_mask_ransac]
+    _normal_crops = []
+
+    _rows, _cols = np.where(buddha_mask_bool)
+    _padding = 15
+    _r_min = max(0, _rows.min() - _padding)
+    _r_max = min(buddha_mask.shape[0], _rows.max() + _padding + 1)
+    _c_min = max(0, _cols.min() - _padding)
+    _c_max = min(buddha_mask.shape[1], _cols.max() + _padding + 1)
+    _crop = np.s_[_r_min:_r_max, _c_min:_c_max]
+
+    for _components, _valid_mask in zip(_normal_sets, _masks):
+        _cropped_components = []
+        for _component in _components:
+            _component_copy = _component.copy()
+            _component_copy[~_valid_mask] = 0
+            _cropped_components.append(_component_copy[_crop])
+        _normal_crops.append(_cropped_components)
+
+    _fig_normals, _axes = plt.subplots(2, 4, figsize=(14, 7))
+    _axes[0, 0].imshow(buddha_albedo_img[_crop], cmap="gray")
+    _axes[0, 0].set_title("Albedo (Pseudoinverse)")
+    for _i, (_component, _title) in enumerate(zip(
+        _normal_crops[0], ["Normal X", "Normal Y", "Normal Z"]
+    )):
+        _axes[0, _i + 1].imshow(_component, cmap="gray", vmin=-1, vmax=1)
+        _axes[0, _i + 1].set_title(f"{_title} (Pseudoinverse)")
+
+    _axes[1, 0].imshow(buddha_albedo_ransac_img[_crop], cmap="gray")
+    _axes[1, 0].set_title("Albedo (RANSAC)")
+    for _i, (_component, _title) in enumerate(zip(
+        _normal_crops[1], ["Normal X", "Normal Y", "Normal Z"]
+    )):
+        _axes[1, _i + 1].imshow(_component, cmap="gray", vmin=-1, vmax=1)
+        _axes[1, _i + 1].set_title(f"{_title} (RANSAC, 25 iterations)")
+
+    for _ax in _axes.flat:
+        _ax.axis("off")
+    _fig_normals.suptitle("Buddha Albedo and Normal Components", fontsize=15)
+    _fig_normals.tight_layout()
+    _fig_normals.savefig(
+        FIG_DIR / "buddha_albedo_normals.png",
+        dpi=300, bbox_inches="tight"
+    )
+
+    # Figure 2: compare the pseudoinverse and smoothed RANSAC surfaces.
+    # Use the estimated normals for shading and display each reconstruction from three viewpoints.
+    _rows_grid, _cols_grid = np.mgrid[
+        0:buddha_z.shape[0], 0:buddha_z.shape[1]
+    ]
+    _surface_pinv = np.where(buddha_mask_bool, buddha_z, np.nan)
+    _surface_ransac = np.where(
+        buddha_mask_ransac, buddha_z_ransac_smooth, np.nan
+    )
+
+    _light = np.array([0.4, -0.4, 1.0])
+    _light = _light / np.linalg.norm(_light)
+    _shade_pinv = np.clip(
+        _light[0] * buddha_n1
+        + _light[1] * buddha_n2
+        + _light[2] * buddha_n3, 0, 1
+    )
+    _shade_ransac = np.clip(
+        _light[0] * buddha_n1_ransac_smooth
+        + _light[1] * buddha_n2_ransac_smooth
+        + _light[2] * buddha_n3_ransac_smooth, 0, 1
+    )
+
+    _viewpoints = [
+        (0, -90, "Front view"),
+        (0, 0, "Side view"),
+        (0, 90, "Opposite-side view")
+    ]
+    _reconstructions = [
+        (_surface_pinv, _shade_pinv, "Pseudoinverse"),
+        (_surface_ransac, _shade_ransac, "Smoothed RANSAC")
+    ]
+
+    _fig_surface = plt.figure(figsize=(16, 9))
+    _background = "#e8e8e8"
+    for _row, (_surface, _shading, _method) in enumerate(_reconstructions):
+        for _col, (_elev, _azim, _view_title) in enumerate(_viewpoints):
+            _ax = _fig_surface.add_subplot(
+                2, 3, _row * 3 + _col + 1, projection="3d"
+            )
+            _ax.set_facecolor(_background)
+            _pane = (*plt.matplotlib.colors.to_rgba(_background)[:3], 1)
+            _ax.xaxis.set_pane_color(_pane)
+            _ax.yaxis.set_pane_color(_pane)
+            _ax.zaxis.set_pane_color(_pane)
+            _ax.plot_surface(
+                _cols_grid, -_surface, -_rows_grid,
+                facecolors=plt.cm.gray(_shading),
+                rstride=2, cstride=2,
+                linewidth=0, shade=False
+            )
+            _ax.view_init(elev=_elev, azim=_azim)
+            _ax.set_box_aspect((500, 200, 433))
+            _ax.set_title(_view_title)
+            _ax.axis("off")
+
+    _fig_surface.suptitle(
+        "Buddha 3D Reconstruction: Pseudoinverse vs. Smoothed RANSAC",
+        fontsize=15
+    )
+    _fig_surface.text(
+        0.02, 0.70, "Pseudoinverse",
+        rotation=90, va="center", fontsize=13, fontweight="bold"
+    )
+    _fig_surface.text(
+        0.02, 0.29, "Smoothed RANSAC (25 iterations)",
+        rotation=90, va="center", fontsize=13, fontweight="bold"
+    )
+    _fig_surface.tight_layout(rect=[0.05, 0.02, 1, 0.95])
+    _fig_surface.savefig(
+        FIG_DIR / "buddha_surface_comparison.png",
+        dpi=300, bbox_inches="tight"
+    )
+    mo.vstack([_fig_normals, _fig_surface])
     return
 
 
 @app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    Overall, the pseudoinverse method produced the more detailed 3D reconstruction, with clearer facial features and more distinct structures around the ears and headdress. In comparison, RANSAC with 25 smoothing iterations resulted in a more uniform surface by reducing irregularities in the estimated normals, although some finer details became less pronounced. This highlights the trade-off between preserving surface details and obtaining a smoother reconstruction. In this case, the pseudoinverse provided the most visually detailed result, while smoothing improved the regularity of the RANSAC reconstruction.
+    """)
+    return
+
+
+@app.cell
 def _(mo):
     mo.md("""
     ## 7. face
 
     27 images, real. RANSAC with threshold 10.0, then smoothing with different `iters`. Report the results.
     """)
+    return
 
 
 @app.cell
-def _():
-    # TODO
+def _(load, np, ps_utils, random):
+    # Load the dataset and construct the intensity matrix J.
+    # Each column represents one masked pixel, with its observations across the 27 light sources.
+    face_I, face_mask, face_S = load("face.mat")
+    face_mask_bool = face_mask.astype(bool)
+    face_nz = np.count_nonzero(face_mask_bool)
+    face_J = face_I[face_mask_bool, :].T
+
+    print("Images shape:", face_I.shape)
+    print("Mask shape:", face_mask.shape)
+    print("Light direction matrix shape:", face_S.shape)
+    print("Pixels inside mask:", face_nz)
+    print("J shape:", face_J.shape)
+
+    # Estimate each masked pixel using RANSAC.
+    face_M_ransac = np.zeros((3, face_nz))
+    face_inlier_counts = []
+    face_failed = 0
+
+    random.seed(43) # Seed for reproducibility.
+
+    for _pixel in range(face_nz):
+        _result = ps_utils.ransac_3dvector(
+            data=(face_J[:, _pixel], face_S),
+            threshold=10.0,
+            verbose=0
+        )
+        if _result is not None:
+            _m, _inliers, _best_fit = _result
+            face_M_ransac[:, _pixel] = _m
+            face_inlier_counts.append(len(_inliers))
+        else:
+            face_failed += 1
+
+    face_albedo_ransac = np.linalg.norm(face_M_ransac, axis=0)
+    face_valid_estimates = face_albedo_ransac > 1e-10
+    face_N_ransac = np.zeros_like(face_M_ransac)
+    face_N_ransac[:, face_valid_estimates] = (
+        face_M_ransac[:, face_valid_estimates]
+        / face_albedo_ransac[np.newaxis, face_valid_estimates]
+    )
+
+    face_valid_mask = np.zeros(face_mask.shape, dtype=bool)
+    face_valid_mask[face_mask_bool] = face_valid_estimates
+
+    face_albedo_img = np.zeros(face_mask.shape, dtype=float)
+    face_albedo_img[face_mask_bool] = face_albedo_ransac
+
+    face_n1 = np.zeros(face_mask.shape, dtype=float)
+    face_n2 = np.zeros(face_mask.shape, dtype=float)
+    face_n3 = np.zeros(face_mask.shape, dtype=float)
+    face_n1[face_mask_bool] = face_N_ransac[0, :]
+    face_n2[face_mask_bool] = face_N_ransac[1, :]
+    face_n3[face_mask_bool] = face_N_ransac[2, :]
+
+    _face_normal_lengths = np.linalg.norm(
+        face_N_ransac[:, face_valid_estimates], axis=0
+    )
+    print("\nRANSAC threshold: 10.0")
+    print("Successful estimates:", face_nz - face_failed)
+    print("Failed estimates:", face_failed)
+    print("Valid non-zero estimates:", np.sum(face_valid_estimates))
+    print("Average inliers:", np.mean(face_inlier_counts))
+    print("Mean normal length:", np.mean(_face_normal_lengths))
+
+    # Compare smoothing iteration counts and retain the 10-iteration result.
+    # Evaluate different smoothing strengths to reduce noise while preserving facial details.
+    face_smoothing_iterations = [5, 10, 25, 50, 100]
+    face_smoothing_results = {}
+
+    for _iters in face_smoothing_iterations:
+        _n1, _n2, _n3 = ps_utils.smooth_normal_field(
+            face_n1, face_n2, face_n3, face_valid_mask, iters=_iters
+        )
+        _lengths = np.sqrt(_n1**2 + _n2**2 + _n3**2)
+        _valid = face_valid_mask & (_lengths > 1e-10)
+        _n1[_valid] /= _lengths[_valid]
+        _n2[_valid] /= _lengths[_valid]
+        _n3[_valid] /= _lengths[_valid]
+        face_smoothing_results[_iters] = (_n1, _n2, _n3)
+
+    face_n1_smooth, face_n2_smooth, face_n3_smooth = (
+        face_smoothing_results[10]
+    )
+    return (
+        face_albedo_img,
+        face_mask,
+        face_mask_bool,
+        face_n1,
+        face_n1_smooth,
+        face_n2,
+        face_n2_smooth,
+        face_n3,
+        face_n3_smooth,
+    )
+
+
+@app.cell
+def _(
+    FIG_DIR,
+    face_albedo_img,
+    face_mask,
+    face_mask_bool,
+    face_n1,
+    face_n1_smooth,
+    face_n2,
+    face_n2_smooth,
+    face_n3,
+    face_n3_smooth,
+    np,
+    plt,
+):
+    FIG_DIR.mkdir(parents=True, exist_ok=True)
+
+    # Crop the face to its masked bounding box.
+    _rows, _cols = np.where(face_mask_bool)
+    _padding = 3
+    _r_min = max(0, _rows.min() - _padding)
+    _r_max = min(face_mask.shape[0], _rows.max() + _padding + 1)
+    _c_min = max(0, _cols.min() - _padding)
+    _c_max = min(face_mask.shape[1], _cols.max() + _padding + 1)
+    _crop = np.s_[_r_min:_r_max, _c_min:_c_max]
+
+    _original = [
+        face_n1[_crop], face_n2[_crop], face_n3[_crop]
+    ]
+    _smoothed = [
+        face_n1_smooth[_crop], face_n2_smooth[_crop],
+        face_n3_smooth[_crop]
+    ]
+
+    _fig_face, _axes = plt.subplots(2, 4, figsize=(12, 4.5))
+    _axes[0, 0].imshow(face_albedo_img[_crop], cmap="gray")
+    _axes[0, 0].set_title("Albedo")
+
+    for _i, _component in enumerate(_original):
+        _axes[0, _i + 1].imshow(
+            _component, cmap="gray", vmin=-1, vmax=1
+        )
+        _axes[0, _i + 1].set_title(
+            f"Original Normal {['X', 'Y', 'Z'][_i]}"
+        )
+
+    _axes[1, 0].text(
+        0.5, 0.5, "Smoothed\n(10 iterations)",
+        ha="center", va="center", fontsize=11,
+        transform=_axes[1, 0].transAxes
+    )
+
+    for _i, _component in enumerate(_smoothed):
+        _axes[1, _i + 1].imshow(
+            _component, cmap="gray", vmin=-1, vmax=1
+        )
+        _axes[1, _i + 1].set_title(
+            f"Smoothed Normal {['X', 'Y', 'Z'][_i]}"
+        )
+
+    for _ax in _axes.flat:
+        _ax.axis("off")
+
+    _fig_face.subplots_adjust(
+        left=0.02, right=0.98, top=0.88, bottom=0.03,
+        wspace=0.08, hspace=0.18
+    )
+    _fig_face.suptitle("Face: Albedo and Normal Components", fontsize=14)
+    _fig_face.savefig(
+        FIG_DIR / "face_ransac_smoothing.png",
+        dpi=300, bbox_inches="tight"
+    )
+    _fig_face
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    The smoothing experiments showed that reducing noise in the estimated normal components can improve the visual consistency of the reconstructed facial structure. However, excessive smoothing also removes important details, making features such as the eyes, nose and mouth less distinct. We found that 10 iterations provided the best balance, reducing pixel-level irregularities while preserving the main facial features. This shows why it is important choosing an appropriate smoothing strength depending on the level of noise and detail in the estimated normal field.
+    """)
     return
 
 
